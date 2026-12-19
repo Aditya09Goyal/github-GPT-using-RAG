@@ -11,6 +11,10 @@ export function collectionFromRepo(owner: string, repo: string): string {
   return (s.length < 3 ? `${s}-repo` : s).slice(0, 63).replace(/[-_]+$/, "");
 }
 
+// Same rule as the backend: a branch, tag or full commit SHA (never starting with "-"). Empty = default branch.
+const REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/+-]{0,99}$/;
+export const validRef = (r: string) => !r || (REF_PATTERN.test(r) && !r.includes("..") && !r.includes("//") && !/(\.lock|\/|\.)$/.test(r));
+
 // The commit that was indexed, so line numbers always match the code the answer was based on.
 // Repos indexed before this existed have no sha → fall back to the latest code (HEAD).
 const versionOf = (r: Repo) => r.sha ?? "HEAD";

@@ -12,7 +12,9 @@ off by default when indexing runs in the same process (see settings.reranker_ena
 don't fit in 512 MB). If it can't be loaded, search simply keeps the RRF order.
 """
 
+import math
 import threading
+from collections.abc import Callable
 
 from langchain_core.documents import Document
 
@@ -56,9 +58,13 @@ def get_reranker():
     return _model
 
 
-def rerank(query: str, docs: list[Document], top_k: int) -> list[Document]:
+def rerank(
+    query: str, docs: list[Document], top_k: int, weight: Callable[[str], float] | None = None
+) -> list[Document]:
     """
     The top_k docs, best first, by cross-encoder score (kept in metadata["retrieval"]["rerank_score"]).
+    weight(path), if given, scales each doc's relevance: the score is turned into a 0-1 probability
+    (sigmoid) and multiplied by it — the same test-file / changelog weighting as the hybrid search.
     Falls back to the incoming order if the reranker is off or fails.
     """
     if len(docs) <= 1:
@@ -72,7 +78,12 @@ def rerank(query: str, docs: list[Document], top_k: int) -> list[Document]:
     except Exception:
         logger.exception("Reranking failed — keeping the fused order for this question")
         return docs[:top_k]
-    order = sorted(range(len(docs)), key=lambda i: scores[i], reverse=True)
+    def final(i: int) -> float:
+        if weight is None:
+            return scores[i]
+        return weight(docs[i].metadata.get("source", "")) / (1.0 + math.exp(-scores[i]))
+
+    order = sorted(range(len(docs)), key=final, reverse=True)
     out = []
     for i in order[:top_k]:
         d = docs[i]

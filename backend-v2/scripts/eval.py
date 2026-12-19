@@ -37,7 +37,8 @@ import re
 import statistics
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -139,6 +140,9 @@ class RepoSet:
     collection_name: str
     questions: list[Question]
     ref: str | None = None
+    # Files never counted as retrieved, e.g. a repo's own copy of this question set: it contains every
+    # question word for word, so it would rank first for all of them (the answer key leaking into the test).
+    exclude_files: list[str] = field(default_factory=list)
 
 
 def default_collection_name(repo_url: str, ref: str | None) -> str:
@@ -171,7 +175,7 @@ def load_questions(path: Path) -> list[RepoSet]:
                 )
             )
         name = repo.get("collection_name") or default_collection_name(repo["repo_url"], ref)
-        sets.append(RepoSet(repo["repo_url"], name, questions, ref))
+        sets.append(RepoSet(repo["repo_url"], name, questions, ref, list(repo.get("exclude_files", []))))
     return sets
 
 
@@ -277,7 +281,46 @@ def _fmt_chunk(meta: dict) -> str:
     return path
 
 
+# Extra results fetched when files are excluded, so dropping theirs still leaves top_k chunks.
+# top_k (≤ 8) + 12 stays within the reranker's 20 candidates, so the order of the rest is unchanged.
+EXCLUDE_HEADROOM = 12
+
+
+@contextmanager
+def excluding(files: Sequence[str]) -> Iterator[None]:
+    """
+    While active, retrieval behaves exactly as in the app, except chunks from `files` are left out
+    (their places are taken by the next results, as if those files weren't indexed).
+    """
+    if not files:
+        yield
+        return
+    from app.core.config import settings
+    from app.services import rag_chain
+
+    skip = set(files)
+    original = rag_chain.retrieve_relevant_chunks
+
+    def without_excluded(query, collection_name, top_k=None, **kwargs):
+        k = top_k or settings.retriever_top_k
+        docs = original(query, collection_name, top_k=k + EXCLUDE_HEADROOM, **kwargs)
+        return [d for d in docs if d.metadata.get("source") not in skip][:k]
+
+    rag_chain.retrieve_relevant_chunks = without_excluded
+    try:
+        yield
+    finally:
+        rag_chain.retrieve_relevant_chunks = original
+
+
 def evaluate_repo(repo: RepoSet, mode: str, args, judge, run_id: str, timestamp: str) -> list[dict]:
+    if repo.exclude_files:
+        print(f"  (not counted as results: {', '.join(repo.exclude_files)})")
+    with excluding(repo.exclude_files):
+        return _evaluate_repo(repo, mode, args, judge, run_id, timestamp)
+
+
+def _evaluate_repo(repo: RepoSet, mode: str, args, judge, run_id: str, timestamp: str) -> list[dict]:
     from app.services.rag_chain import generate_answer, prepare_context
     from app.services.overview import OVERVIEW_SOURCE
 

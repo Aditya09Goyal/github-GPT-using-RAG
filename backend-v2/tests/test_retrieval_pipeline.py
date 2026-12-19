@@ -260,7 +260,7 @@ def test_retriever_fetches_more_candidates_when_reranking(monkeypatch):
 
     seen = {}
 
-    def fake_search(collection, query, ts_query, k):
+    def fake_search(collection, query, ts_query, k, **weights):
         seen["k"] = k
         return [Document(page_content=f"chunk {i}", metadata={"source": f"f{i}.py"}) for i in range(k)]
 
@@ -273,6 +273,92 @@ def test_retriever_fetches_more_candidates_when_reranking(monkeypatch):
     assert seen["k"] >= 20 and len(out) == 5
     out = retriever.retrieve_relevant_chunks("how does x work", "c", top_k=5, rerank=False)
     assert seen["k"] == 5 and len(out) == 5
+
+
+# ------------------------------------------------------------------ test files / changelogs rank lower
+
+
+@pytest.mark.parametrize(
+    "path, kind",
+    [
+        ("test/res.send.js", "test"),
+        ("tests/test_api.py", "test"),
+        ("src/__tests__/App.test.tsx", "test"),
+        ("pkg/server_test.go", "test"),
+        ("spec/models/user_spec.rb", "test"),
+        ("web/button.spec.ts", "test"),
+        ("test_utils.py", "test"),
+        ("History.md", "log"),
+        ("CHANGELOG.md", "log"),
+        ("docs/changes.rst", "log"),
+        ("NEWS", "log"),
+        # real code, even with "test" in the name
+        ("lib/response.js", "code"),
+        ("src/flask/testing.py", "code"),
+        ("app/contest.py", "code"),
+        ("src/latest_news.py", "code"),
+        ("lib/history_api.js", "code"),
+    ],
+)
+def test_file_weight_classifies_paths(path, kind):
+    from app.services.vectorstore import file_weight
+
+    assert file_weight(path, 0.3, 0.6) == {"test": 0.3, "log": 0.6, "code": 1.0}[kind]
+
+
+@pytest.mark.parametrize(
+    "question, tests_kept, changes_kept",
+    [
+        ("How does res.send handle ETags?", False, False),
+        ("How does test_cli_runner work?", True, False),
+        ("Which unit tests cover login?", True, False),
+        ("What changed in version 5?", False, True),
+        ("Is this function deprecated?", False, True),
+        ("How is the latest release built?", False, True),
+        ("Explain the contest module", False, False),  # "contest" is not "test"
+    ],
+)
+def test_questions_about_tests_or_changes_keep_full_weight(monkeypatch, question, tests_kept, changes_kept):
+    from app.services import retriever
+
+    monkeypatch.setattr(settings, "test_file_weight", 0.5)
+    monkeypatch.setattr(settings, "changelog_weight", 0.4)
+    assert retriever.file_weights(question) == (1.0 if tests_kept else 0.5, 1.0 if changes_kept else 0.4)
+
+
+def test_retriever_passes_the_weights_to_search_and_reranker(monkeypatch):
+    from app.services import retriever
+
+    seen = {}
+
+    def fake_search(collection, query, ts_query, k, **weights):
+        seen.update(weights)
+        paths = ["test/a.js", "lib/a.js", "History.md", "lib/b.js"]
+        return [Document(page_content="same", metadata={"source": p}) for p in paths]
+
+    class SameScore:
+        def rerank(self, query, texts, batch_size=8):
+            return [2.0] * len(texts)
+
+    monkeypatch.setattr(retriever, "hybrid_search", fake_search)
+    monkeypatch.setattr(retriever.reranker, "get_reranker", lambda: SameScore())
+    monkeypatch.setattr(retriever.reranker, "enabled", lambda: True)
+    monkeypatch.setattr(settings, "test_file_weight", 0.5)
+    monkeypatch.setattr(settings, "changelog_weight", 0.5)
+    out = retriever.retrieve_relevant_chunks("how does a work", "c", top_k=4, rerank=True)
+    assert seen == {"test_weight": 0.5, "changelog_weight": 0.5}
+    # equal cross-encoder scores: real code first, then the weighted files (stable order)
+    assert [d.metadata["source"] for d in out] == ["lib/a.js", "lib/b.js", "test/a.js", "History.md"]
+    out = retriever.retrieve_relevant_chunks("which tests cover a", "c", top_k=4, rerank=True)
+    assert seen["test_weight"] == 1.0
+    assert [d.metadata["source"] for d in out][:3] == ["test/a.js", "lib/a.js", "lib/b.js"]
+
+
+def test_rerank_without_weights_is_unchanged(monkeypatch):
+    monkeypatch.setattr(reranker, "get_reranker", lambda: _LengthScorer())
+    plain = reranker.rerank("q", _docs(), top_k=4)
+    same = reranker.rerank("q", _docs(), top_k=4, weight=lambda path: 1.0)
+    assert [d.metadata["source"] for d in plain] == [d.metadata["source"] for d in same]
 
 
 # ------------------------------------------------------------------ LLM fallbacks

@@ -6,7 +6,7 @@ from langchain_core.documents import Document
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.services import reranker
-from app.services.vectorstore import get_overview_doc, hybrid_search, similarity_search
+from app.services.vectorstore import file_weight, get_overview_doc, hybrid_search, similarity_search
 
 logger = get_logger(__name__)
 
@@ -97,6 +97,24 @@ def is_relevant(doc: Document, max_distance: float | None = None) -> bool:
     return dist is None or dist <= limit
 
 
+# Questions that are ABOUT tests or changes keep those files at full weight.
+# (?<![a-z]) / (?![a-z]) instead of \b, so "test_cli_runner" and "unit-test" count too.
+_ASKS_ABOUT_TESTS = re.compile(
+    r"(?<![a-z])(tests?|testing|tested|specs?|unit|pytest|jest|mocha|vitest|fixtures?|coverage)(?![a-z])", re.I
+)
+_ASKS_ABOUT_CHANGES = re.compile(
+    r"(?<![a-z])(changelog|history|changed|changes|releases?|released|versions?|breaking|deprecat\w*|migrat\w*|upgrad\w*)(?![a-z])",
+    re.I,
+)
+
+
+def file_weights(question: str) -> tuple[float, float]:
+    """(test file weight, changelog weight) for this question — see config.test_file_weight."""
+    tests = 1.0 if _ASKS_ABOUT_TESTS.search(question) else settings.test_file_weight
+    changes = 1.0 if _ASKS_ABOUT_CHANGES.search(question) else settings.changelog_weight
+    return tests, changes
+
+
 def retrieve_relevant_chunks(
     query: str,
     collection_name: str,
@@ -121,16 +139,21 @@ def retrieve_relevant_chunks(
 
     if mode == "hybrid":
         ts_query = keyword_query(query)
-        results = hybrid_search(collection_name, query, ts_query, fetch)
+        test_w, log_w = file_weights(query)
+        results = hybrid_search(collection_name, query, ts_query, fetch, test_weight=test_w, changelog_weight=log_w)
         kept = [d for d in results if is_relevant(d)]
         if len(kept) < len(results):
             logger.info(f"Relevance filter dropped {len(results) - len(kept)} of {len(results)} chunks (off-topic)")
         results = kept
     else:
         ts_query = None
+        test_w, log_w = 1.0, 1.0  # plain vector mode: unweighted, as before
         results = similarity_search(collection_name, query, fetch)
 
-    results = reranker.rerank(query, results, k) if use_reranker else results[:k]
+    if use_reranker:
+        results = reranker.rerank(query, results, k, weight=lambda path: file_weight(path, test_w, log_w))
+    else:
+        results = results[:k]
 
     logger.info(
         f"Retrieved {len(results)} chunks ({mode}{', reranked' if use_reranker else ''}) for query: "

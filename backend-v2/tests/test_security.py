@@ -356,8 +356,9 @@ def test_status_only_for_requesters_or_owners(client, monkeypatch):
 
 
 def test_delete_needs_the_repo_in_your_list(client, monkeypatch):
-    deleted = []
+    deleted, chats_deleted = [], []
     monkeypatch.setattr(routes_repo, "delete_collection", deleted.append)
+    monkeypatch.setattr(routes_repo.chats, "delete_chat", lambda login, name: chats_deleted.append((login, name)))
     monkeypatch.setattr(routes_repo.user_repos, "has_repo", lambda login, name: login == "alice")
     monkeypatch.setattr(routes_repo.user_repos, "remove_repo", lambda login, name: 0)
     monkeypatch.setattr(routes_repo.jobs, "is_active", lambda name: False)
@@ -365,6 +366,7 @@ def test_delete_needs_the_repo_in_your_list(client, monkeypatch):
     assert deleted == []
     assert client.delete("/repos/foo-bar-12345678", headers=bearer("alice")).status_code == 204
     assert deleted == ["foo-bar-12345678"]
+    assert chats_deleted == [("alice", "foo-bar-12345678")]  # your saved chat goes with it
     monkeypatch.setattr(routes_repo.jobs, "is_active", lambda name: True)
     assert client.delete("/repos/foo-bar-12345678", headers=bearer("alice")).status_code == 409
 

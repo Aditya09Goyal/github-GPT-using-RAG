@@ -1,6 +1,7 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import CodeBlock from "./CodeBlock";
+import { tidyCitations } from "../lib/citations";
 
 // Answers are written by an LLM that has read files from someone else's repo — a README can try to make it
 // output links or images ("prompt injection"). An image would be fetched automatically and could leak data
@@ -53,7 +54,7 @@ export default function Markdown({ text }: { text: string }) {
           img: ({ alt }) => <span className="text-muted">[image not shown{alt ? `: ${alt}` : ""}]</span>,
         }}
       >
-        {text}
+        {tidyCitations(text)}
       </ReactMarkdown>
     </div>
   );

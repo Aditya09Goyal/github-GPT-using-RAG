@@ -1,0 +1,40 @@
+# Keeps the free Render backend awake so visitors don't wait ~1 minute for a cold start.
+#
+# - Pings /health, which never touches the database, so Neon can still suspend when idle
+#   (its free compute hours are not used up).
+# - Runs 02:00–19:59 UTC (07:30–01:29 IST), about 18 h a day ≈ 560 of Render's 750 free
+#   instance hours a month, leaving room for another free service. Outside these hours the
+#   server sleeps as usual and the frontend shows "Waking server…".
+# - Never fails: a sleeping or broken backend only logs a warning, so no failure e-mails.
+# - Free: GitHub Actions minutes are unlimited for public repositories.
+#   GitHub pauses schedules after 60 days without any commit to the repo; any push resumes them.
+name: keep-alive
+
+on:
+  schedule:
+    - cron: "3-58/5 2-19 * * *" # every 5 minutes (off the hour, when GitHub's scheduler is busiest)
+  workflow_dispatch: # "Run workflow" button for a manual test
+
+permissions: {} # needs no access to the repository
+
+concurrency:
+  group: keep-alive
+  cancel-in-progress: false # a cancelled run would show up as a problem; overlapping runs just wait
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8 # worst case below is 3 × 60 s + 2 × 15 s = 3.5 min
+    steps:
+      - name: Ping backend /health
+        run: |
+          for attempt in 1 2 3; do
+            if curl --fail --silent --show-error --max-time 60 https://github-gpt-api-c13y.onrender.com/health; then
+              echo
+              echo "Backend is awake."
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep 15; fi
+          done
+          echo "::warning::The backend did not answer /health after 3 tries."
+          exit 0

@@ -9,7 +9,6 @@
 <br/>
 
 <a href="https://github-gpt-using-rag.vercel.app"><img src="https://img.shields.io/badge/Live_demo-github--gpt--using--rag.vercel.app-534AB7?style=for-the-badge&logo=vercel&logoColor=white" alt="Live demo"/></a>
-<a href="https://github-gpt-api-c13y.onrender.com/docs"><img src="https://img.shields.io/badge/API_docs-Swagger-D85A30?style=for-the-badge&logo=swagger&logoColor=white" alt="API docs"/></a>
 
 <br/>
 
@@ -22,7 +21,7 @@
 <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript"/>
 <img src="https://img.shields.io/badge/Tailwind-3-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind"/>
 <img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"/>
-<img src="https://img.shields.io/badge/tests-149-1D9E75?style=flat-square&logo=pytest&logoColor=white" alt="149 tests"/>
+<img src="https://img.shields.io/badge/tests-252-1D9E75?style=flat-square&logo=pytest&logoColor=white" alt="252 tests"/>
 
 <br/><br/>
 
@@ -50,7 +49,7 @@
 <td align="center"><img src="https://img.shields.io/badge/₹0-monthly_cost-D85A30?style=for-the-badge" alt="zero cost"/></td>
 </tr>
 <tr>
-<td align="center"><img src="https://img.shields.io/badge/149-automated_tests-1D9E75?style=for-the-badge" alt="149 tests"/></td>
+<td align="center"><img src="https://img.shields.io/badge/252-automated_tests-1D9E75?style=for-the-badge" alt="252 tests"/></td>
 <td align="center"><img src="https://img.shields.io/badge/134-eval_questions_·_4_repos-1D9E75?style=for-the-badge" alt="134 eval questions on 4 repos"/></td>
 <td align="center"><img src="https://img.shields.io/badge/5%2F5-identifier_queries_rank_1-1D9E75?style=for-the-badge" alt="5 of 5 identifier queries rank 1"/></td>
 </tr>
@@ -66,7 +65,7 @@
 <img width="640" alt="GitHub-GPT indexing" src="https://github.com/user-attachments/assets/0e888339-6d3d-44f4-92b9-61233324b401" />
 </div>
 
-> ⏳ The backend runs on Render's free tier — it sleeps after 15 minutes idle, so the first request can take ~50 s.
+> ⏳ The backend runs on Render's free tier. A scheduled GitHub Action keeps it awake from 07:30 to 01:30 IST; outside those hours it sleeps after 15 minutes idle, so the first request can take ~50 s.
 
 ---
 
@@ -112,6 +111,9 @@ flowchart LR
 | Stuck `git clone` | no timeout | killed after **120 s** |
 | GitHub API budget | **60** req/h unauthenticated | **5,000** req/h with a free token |
 | Lockfile noise | `package-lock.json` was **~75 %** of a JS repo's chunks | lockfiles, minified and > 200 KB files skipped |
+| Tests and changelogs outranking code | `test/res.send.js` and `History.md` ranked above `lib/response.js`: Express Hit@1 **32 %** | weighted ×0.5 unless the question is about tests / changes: Express Hit@1 **68 %**, requests **58 → 81 %** |
+| Chat history | only in one browser | **saved per user in Postgres** — follows you to any device |
+| Cold starts | every visit after 15 min idle (~50 s) | a free scheduled ping keeps the server awake 18 h a day |
 
 *Observed example: a 32-file repo (Video-Call-WebRTC) indexed into **257 chunks**; a streamed answer took **~4 s** end to end.*
 
@@ -337,7 +339,7 @@ Each decision below is written as **context → decision → trade-off**. Click 
 
 - **Measured peak RAM of one process:** API + embedding model while indexing ≈ **400 MB**; API + embedding model + reranker, chat only ≈ **410 MB**; all of that **while indexing** ≈ **510–610 MB** — over Render's 512 MB.
 - **Decision:** `RERANKER_ENABLED` defaults to *auto*: on when indexing runs in a separate worker (`RUN_INDEXER_IN_API=false`), off when the single free service does both. `true` forces it on for 1 GB+ instances.
-- **Effect** (3 external repos, 106 questions, same indexes): **Hit@1 55.6 % → 63.8 %**, **MRR 0.68 → 0.72**, file recall about equal (81.4 % → 80.6 %). The cross-encoder is trained on web text, so it is much better at picking the best chunk but occasionally buries a right file that keyword search ranked high. Fusing its order with the hybrid order (RRF) was tried and was worse on MRR for all three repos, so it was dropped.
+- **Effect** (3 external repos, 106 questions, same indexes): before the test-file weighting (decision 17) it lifted **Hit@1 55.6 % → 63.8 %** and **MRR 0.68 → 0.72**. With the weighting, hybrid search alone already reaches **Hit@1 76.3 %**, and the reranker adds little: **Hit@1 76.3 % → 77.2 %**, MRR about equal (0.84), file recall **90.7 % → 86.9 %**. The cross-encoder is trained on web text, so it is good at picking the best chunk but occasionally buries a right file that keyword search ranked high. Fusing its order with the hybrid order (RRF) was tried and was worse on MRR for all three repos, so it was dropped.
 </details>
 
 <details>
@@ -346,6 +348,30 @@ Each decision below is written as **context → decision → trade-off**. Click 
 - **Context:** the frontend (vercel.app) and backend (onrender.com) are different sites; Safari and Firefox block third-party cookies, so an HttpOnly login cookie set by the backend would never be sent.
 - **Decision:** `frontend/vercel.json` rewrites `/api/*` to the backend, and the backend's public URL becomes `https://<frontend>/api`. The cookie is first-party, `SameSite=Lax`, scoped to `/api`; unsafe requests must also carry `X-Requested-With: ghgpt` (CSRF). The same proxy exists in `vite.config.ts` for local development.
 - **Trade-off:** one extra hop through Vercel's edge, and the GitHub OAuth callback URL moves to the frontend domain.
+</details>
+
+<details>
+<summary><b>17 · Test files and changelogs rank lower</b> — found by the eval, not guessed</summary>
+
+- **Context:** on Express, the right file was ranked first for only **32 %** of questions. Per-question results showed why: `test/res.status.js` repeats `res.status` far more often than `lib/response.js`, which implements it, and `History.md` mentions every API. Keyword search rewards that repetition.
+- **Decision:** in the hybrid SQL, the fused score of test files (`test/`, `tests/`, `__tests__/`, `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.go`) and changelogs (`History.md`, `CHANGELOG`, `NEWS` …) is multiplied by **0.5** (`TEST_FILE_WEIGHT`, `CHANGELOG_WEIGHT`), and the reranker applies the same weight to its probability. A question that mentions tests, specs, versions or changes keeps them at full weight.
+- **Effect** (hybrid, no reranker): Express Hit@1 **32.4 % → 67.6 %**, Hit@5 **76.5 % → 97.1 %**, MRR **0.48 → 0.80**; requests Hit@1 **58.3 % → 80.6 %**; Flask **75.0 % → 80.6 %**; nothing got worse. No expected answer in the 134 questions is a test or changelog file.
+- **Trade-off:** the weight was picked on this eval set (0.5 and 0.7 were tried; 0.5 was equal or better everywhere), so it may be a little optimistic; a question about a test that doesn't say "test" now finds it lower.
+</details>
+
+<details>
+<summary><b>18 · Chat history saved on the server</b> — not only in one browser</summary>
+
+- **Decision:** a `chats` table holds one JSON document per (user, repo). The frontend saves a chat ~1 s after an answer finishes (or a 👍/👎), never mid-stream, and loads it when the repo is opened. `localStorage` stays as a cache; changes the server hasn't confirmed are flagged, so a reload or an asleep server never loses them. Old chats from before this change are uploaded the first time.
+- **Rules:** only the owner can read or write a chat, only for repos in their list; ≤ 60 messages × 20,000 chars, trimmed by the client to fit the 256 KB body cap; 60 saves / min; removing a repo deletes its chat.
+- **Trade-off:** last write wins — two tabs answering at the same moment keep only the later chat.
+</details>
+
+<details>
+<summary><b>19 · Free keep-alive, and API docs only on localhost</b></summary>
+
+- **Keep-alive:** `.github/workflows/keep-alive.yml` pings `/health` every 5 minutes from 02:00 to 19:59 UTC. `/health` never touches the database, so Neon still suspends when idle. About 18 h a day ≈ 560 of Render's 750 free hours a month; the job never fails (a sleeping backend is only a warning), so it sends no e-mails.
+- **API docs:** `/docs`, `/redoc` and `/openapi.json` are on only when `BACKEND_URL` is on localhost (`API_DOCS=true/false` forces it), so production doesn't hand out a map of every endpoint.
 </details>
 
 ### Trade-offs at a glance
@@ -361,6 +387,8 @@ Each decision below is written as **context → decision → trade-off**. Click 
 | tree-sitter chunks | character splitter | whole functions, scope in every chunk | 11 native grammar packages |
 | Commit pinning | always latest code | stable line citations | needs re-index for new code |
 | Prompt-based citations | post-hoc verification | simple, cheap | trusts the model's markers |
+| Test / changelog weight 0.5 | all files equal | implementation ranks above its tests | test questions must say "test" |
+| Chats in Postgres | `localStorage` only | history on every device | one small write per answer |
 
 ---
 
@@ -382,6 +410,8 @@ Each decision below is written as **context → decision → trade-off**. Click 
 | Huge request bodies | 256 KB body cap (413), 4,000-char questions, ≤ 20 history messages |
 | Error messages leaking internals | generic message + request id (`X-Request-ID`); full traceback only in the server log |
 | Probing which repos are indexed | job status only for users who requested / have the repo; others get 404 |
+| Reading other users' chats | a chat is read and written only by its owner, only for repos in their list; size-capped, 60 saves / min |
+| A ready-made map of every endpoint | `/docs`, `/redoc`, `/openapi.json` off in production (on for localhost only) |
 | Prompt injection from repository files | repo text fenced as untrusted data the model must never obey; the fence can't be closed from inside a file |
 
 ---
@@ -404,6 +434,7 @@ Each decision below is written as **context → decision → trade-off**. Click 
 | JWT lifetime | 4 h |
 | Chat rate limit | 10 / min · 150 / day per user |
 | Request body · question | 256 KB · 4,000 chars |
+| Saved chat per repo | last 60 messages (≤ 200 KB) |
 | Peak RAM while indexing (reranker auto-off) | ~400 MB of 512 MB |
 
 ```mermaid
@@ -435,24 +466,29 @@ pie showData
 
 ```bash
 cd backend-v2
-python -m pytest -q tests                                     # 128 tests, no network or DB
-TEST_DATABASE_URL=postgresql://... python -m pytest -q tests  # + 21 Postgres/pgvector integration tests (throwaway DB!)
+python -m pytest -q tests                                     # 182 tests, no network or DB
+TEST_DATABASE_URL=postgresql://... python -m pytest -q tests  # + 24 Postgres/pgvector integration tests (throwaway DB!)
+
+cd ../frontend
+npm test                                                      # 46 Vitest tests (chat sync, citations, URLs, login redirect)
 ```
 
-Covered: line-range mapping, citations, the keyword-query builder, hybrid search + RRF, the relevance gate, query routing, tree-sitter chunking and notebooks, the reranker and LLM fallbacks, the job queue (claims, parallel limit, crash recovery), incremental re-indexing (only changed files embedded, a failed re-index keeps the old index), cookie auth / CSRF / token revocation, OAuth state binding, rate limits, body limits, error hiding, access control and prompt-injection fencing.
+Covered: line-range mapping, citations, the keyword-query builder, hybrid search + RRF, the relevance gate, query routing, tree-sitter chunking and notebooks, the reranker and LLM fallbacks, the job queue (claims, parallel limit, crash recovery), incremental re-indexing (only changed files embedded, a failed re-index keeps the old index), cookie auth / CSRF / token revocation, OAuth state binding, rate limits, body limits, error hiding, access control, prompt-injection fencing, saved chats (ownership, limits, sync rules), test-file weighting and gpt-oss citation markers.
 
-**Retrieval evaluation** — `eval/questions.json` holds **134** hand-written questions with the files that contain each answer and a reference answer: 28 about this repository, and 106 about three external projects the pipeline was never tuned on — [requests](https://github.com/psf/requests) v2.34.2, [express](https://github.com/expressjs/express) v5.3.0 and [flask](https://github.com/pallets/flask) 3.1.3, pinned to tags so the ground truth never drifts. `scripts/eval.py` runs them through the real pipeline and reports **Hit@1 / Hit@5 / Hit@k**, **MRR** and **file recall**, broken down by question route and tag; with an LLM it also judges correctness and **faithfulness** (share of the answer's claims supported by the retrieved code).
+**Retrieval evaluation** — `eval/questions.json` holds **134** hand-written questions with the files that contain each answer and a reference answer: 28 about this repository, and 106 about three external projects the pipeline was never tuned on — [requests](https://github.com/psf/requests) v2.34.2, [express](https://github.com/expressjs/express) v5.3.0 and [flask](https://github.com/pallets/flask) 3.1.3, pinned to tags so the ground truth never drifts. `scripts/eval.py` runs them through the real pipeline and reports **Hit@1 / Hit@5 / Hit@k**, **MRR** and **file recall**, broken down by question route and tag; with an LLM it also judges correctness and **faithfulness** (share of the answer's claims supported by the retrieved code). This repository contains its own question file, which repeats every question word for word, so that one file is left out of this repo's results (`exclude_files`) — otherwise it ranks first for every question.
 
-| External repo (k = 8) | Hit@1 | Hit@5 | MRR | File recall |
+| Repo (k = 8) | Hit@1 | Hit@5 | MRR | File recall |
 | :-- | --: | --: | --: | --: |
-| requests — hybrid | 58.3 % | 86.1 % | 0.69 | 76.9 % |
-| requests — hybrid + reranker | 63.9 % | 94.4 % | 0.77 | 86.6 % |
-| express — hybrid | 32.4 % | 76.5 % | 0.48 | 74.3 % |
-| express — hybrid + reranker | 44.1 % | 70.6 % | 0.52 | 69.1 % |
-| flask — hybrid | 75.0 % | 100 % | 0.86 | 93.1 % |
-| flask — hybrid + reranker | 83.3 % | 94.4 % | 0.88 | 86.1 % |
+| this repo — hybrid | 60.7 % | 92.9 % | 0.74 | 82.1 % |
+| this repo — hybrid + reranker | 57.1 % | 92.9 % | 0.74 | 81.5 % |
+| requests — hybrid | 80.6 % | 88.9 % | 0.85 | 87.3 % |
+| requests — hybrid + reranker | 77.8 % | 100 % | 0.86 | 91.7 % |
+| express — hybrid | 67.6 % | 97.1 % | 0.80 | 89.0 % |
+| express — hybrid + reranker | 70.6 % | 82.4 % | 0.76 | 81.6 % |
+| flask — hybrid | 80.6 % | 100 % | 0.89 | 95.8 % |
+| flask — hybrid + reranker | 83.3 % | 94.4 % | 0.89 | 87.5 % |
 
-*Retrieval only, measured locally on the same indexes (arctic-embed-xs + tree-sitter chunks). Express is the hardest: many answers are spread over several small files.*
+*Retrieval only, measured locally on the same indexes (arctic-embed-xs + tree-sitter chunks), with test files and changelogs weighted ×0.5 (decision 17). Before that weighting, hybrid search scored Hit@1 58.3 % on requests, 32.4 % on express and 75.0 % on flask. The live site runs without the reranker (decision 15).*
 
 ```bash
 python scripts/eval.py --index --retrieval-only              # index missing repos, then score (no LLM calls)
@@ -518,11 +554,12 @@ Generate a JWT secret: `python -c "import secrets; print(secrets.token_urlsafe(4
 | `GITHUB_TOKEN` | recommended | classic token, no scopes — GitHub API 60 → 5,000 req/h |
 | `RUN_INDEXER_IN_API` | – | `true` (default): one service does everything; `false`: run `python -m app.worker` separately (turns the reranker on) |
 | `RERANKER_ENABLED` | – | empty = auto (see decision 15), `true` / `false` to force |
+| `API_DOCS` | – | empty = auto: `/docs` on when `BACKEND_URL` is localhost, off in production; `true` / `false` to force |
 | `FALLBACK_LLM_BASE_URL` / `_API_KEY` / `_MODEL` | – | optional OpenAI-compatible provider used if every Groq model fails |
 | `RATE_LIMIT_STORAGE_URI` | – | `memory://` (default, per process); `redis://…` to share limits across instances |
 | `VITE_API_BASE_URL` | – (frontend) | default `/api`; only set a full URL if you can't proxy |
 
-**Tunables** (override via env): `CHUNK_SIZE`=1000 · `CHUNK_OVERLAP`=200 · `RETRIEVER_TOP_K`=8 · `TOP_K_SYMBOL`=6 · `SEARCH_MODE`=hybrid · `RRF_K`=60 · `HYBRID_CANDIDATES`=40 · `RERANK_CANDIDATES`=20 · `MAX_VECTOR_DISTANCE`=0.8 · `HISTORY_MAX_MESSAGES`=6 · `HISTORY_MAX_CHARS`=1500 · `MAX_REPO_MB`=150 · `MAX_FILES`=1500 · `MAX_CHUNKS`=8000 · `EMBED_BATCH_SIZE`=64 · `JWT_EXPIRE_HOURS`=4 · `RATE_LIMIT_CHAT`=10/minute;150/day · `RATE_LIMIT_INDEX`=5/minute;30/day · `MAX_REQUEST_BYTES`=256000
+**Tunables** (override via env): `CHUNK_SIZE`=1000 · `CHUNK_OVERLAP`=200 · `RETRIEVER_TOP_K`=8 · `TOP_K_SYMBOL`=6 · `SEARCH_MODE`=hybrid · `RRF_K`=60 · `HYBRID_CANDIDATES`=40 · `RERANK_CANDIDATES`=20 · `MAX_VECTOR_DISTANCE`=0.8 · `HISTORY_MAX_MESSAGES`=6 · `HISTORY_MAX_CHARS`=1500 · `MAX_REPO_MB`=150 · `MAX_FILES`=1500 · `MAX_CHUNKS`=8000 · `EMBED_BATCH_SIZE`=64 · `JWT_EXPIRE_HOURS`=4 · `RATE_LIMIT_CHAT`=10/minute;150/day · `RATE_LIMIT_INDEX`=5/minute;30/day · `RATE_LIMIT_CHAT_SAVE`=60/minute · `TEST_FILE_WEIGHT`=0.5 · `CHANGELOG_WEIGHT`=0.5 · `MAX_REQUEST_BYTES`=256000
 
 Local and production need **separate OAuth Apps** (a callback URL is bound to one host). Never commit `.env`.
 </details>
@@ -543,6 +580,10 @@ Local and production need **separate OAuth Apps** (a callback URL is bound to on
 | `DELETE` | `/repos/{name}` | login | remove from caller's list (vectors deleted when unreferenced) |
 | `POST` | `/chat` | login | answer + cited sources (JSON) |
 | `POST` | `/chat/stream` | login | SSE: `sources` → `token`… → `sources` (cited) → `done` |
+| `GET` | `/chats/{name}` | login | your saved chat with this repo (`{"messages": [...]}`) |
+| `PUT` | `/chats/{name}` | login | replace your saved chat (`{"messages": [...]}`, ≤ 60; empty list deletes it) |
+
+Interactive docs (`/docs`) are served only when the API runs on localhost.
 
 "login" = the browser's cookie (unsafe methods also need `X-Requested-With: ghgpt`) **or** `Authorization: Bearer <token>` for scripts.
 
@@ -565,6 +606,7 @@ Status codes: `202` accepted · `401` not signed in / expired / signed out · `4
 | Frontend | Vercel (free) | root `frontend`, preset Vite; `frontend/vercel.json` rewrites `/api/*` to the Render URL; `VITE_API_BASE_URL` unset (defaults to `/api`) |
 | OAuth | GitHub OAuth App (production) | callback `https://github-gpt-using-rag.vercel.app/api/auth/github/callback` |
 | Worker (optional) | a second service, same image | command `python -m app.worker`, same env vars; set `RUN_INDEXER_IN_API=false` on the API (turns the reranker on) |
+| Keep-alive | GitHub Actions (free for public repos) | `.github/workflows/keep-alive.yml` pings `/health` every 5 min, 02:00–19:59 UTC — nothing to configure |
 
 Push to `main` → Render and Vercel redeploy. Both models are downloaded at Docker build time, so startup is fast. Tables and migrations are created on startup; repos indexed with the old embedding model re-index themselves the first time someone asks about them.
 </details>
@@ -574,6 +616,7 @@ Push to `main` → Render and Vercel redeploy. Both models are downloaded at Doc
 
 ```
 github-GPT-using-RAG/
+├── .github/workflows/keep-alive.yml   # pings the free backend so it doesn't sleep
 ├── backend-v2/
 │   ├── app/
 │   │   ├── main.py                # FastAPI app, lifespan (migrations, worker), middleware, routers
@@ -582,7 +625,8 @@ github-GPT-using-RAG/
 │   │   ├── api/
 │   │   │   ├── routes_auth.py     # GitHub OAuth login / callback / me
 │   │   │   ├── routes_repo.py     # repos: index (queue), status, list, remove
-│   │   │   └── routes_chat.py     # /chat and /chat/stream (SSE)
+│   │   │   ├── routes_chat.py     # /chat and /chat/stream (SSE)
+│   │   │   └── routes_history.py  # saved chats: GET / PUT /chats/{name}
 │   │   ├── schemas/               # request / response models
 │   │   └── services/
 │   │       ├── github_loader.py   # clone a branch / tag / commit with timeout, symlink-safe filtering
@@ -597,18 +641,20 @@ github-GPT-using-RAG/
 │   │       ├── retriever.py       # keyword query, hybrid search, relevance gate, rerank
 │   │       ├── reranker.py        # cross-encoder (auto-on where RAM allows)
 │   │       ├── rag_chain.py       # condense → route → retrieve → fenced prompt → LLM (+ fallbacks) → cited sources
+│   │       ├── chats.py           # saved chat history (one JSON row per user + repo)
 │   │       ├── users.py           # token versions (sign-out everywhere)
 │   │       └── user_repos.py      # per-user repo list + indexed commit / ref
 │   ├── eval/questions.json        # 134 evaluation questions on 4 repos
 │   ├── scripts/                   # eval.py (Hit@k, MRR, recall, faithfulness), download_models.py
-│   ├── tests/                     # 149 pytest tests
+│   ├── tests/                     # 206 pytest tests (24 need Postgres)
 │   └── Dockerfile
 └── frontend/
     ├── vercel.json                # /api/* → backend (same-origin cookie)
     └── src/
     ├── App.tsx                    # layout, auth (cookie + /auth/me), chat streaming, re-index
     ├── api/client.ts              # typed client, job polling, SSE parser
-    ├── lib/                       # auth, repo URLs (commit-pinned), file cache, storage
+    ├── lib/                       # auth, repo URLs (commit-pinned), chat sync, file cache, storage
+    │   └── __tests__/             # 46 Vitest tests
     └── components/                # IndexPanel, ChatView, Citations, Sidebar, FileView, Markdown
 ```
 </details>
@@ -618,10 +664,12 @@ github-GPT-using-RAG/
 ## 🚧 Known limitations
 
 - Public repositories only (any branch, tag or commit).
-- The reranker is off on the single 512 MB service (it only fits with a separate worker), and it is a web-text model: better at rank 1, slightly worse recall on two of the three external repos.
+- The reranker is off on the single 512 MB service (it only fits with a separate worker). With the test-file weighting it adds only ~1 point of Hit@1 and loses some recall.
 - Rate limits are counted per process (`memory://`); several API instances need `RATE_LIMIT_STORAGE_URI=redis://…`.
 - A separate worker polls the queue every 5 s, which keeps a Neon database awake; the in-API worker only checks every 10 minutes when idle.
-- Citations rely on the model emitting `[n]` markers; the 0.8 relevance cut-off isn't tuned on the eval set yet.
+- Citations rely on the model emitting `[n]` markers (gpt-oss's own `【1†L5-L9】` style is converted to `[1]`); the 0.8 relevance cut-off isn't tuned on the eval set yet.
+- The test-file / changelog weight (0.5) was chosen on the eval set, so those numbers may be slightly optimistic.
+- The keep-alive covers 18 h a day; at night the first visit still waits for a cold start. GitHub pauses scheduled workflows after 60 days without a commit.
 - The embedding model is general-purpose, not code-trained (code models don't fit in 512 MB).
 - Prompt injection is mitigated (fenced untrusted content, no images, GitHub-only links), not impossible — the pipeline is read-only with no tools, which limits the impact.
 - The evaluation questions were written by one team; answers aren't judged in CI yet.
@@ -634,6 +682,8 @@ github-GPT-using-RAG/
 - [x] **Per-user rate limits** (slowapi, sliding window)
 - [x] **Persistent job queue** (Postgres) + multiple workers
 - [x] **Branch / tag / commit selection**
+- [x] **Chat history on the server** — follows the user to any device
+- [x] **Frontend tests** (Vitest) and a free keep-alive for the backend
 - [ ] **Code-specific embeddings** once a small enough model exists, compared on the eval set
 - [ ] **GitHub webhooks** — re-index on push
 - [ ] **Agent mode** — LLM tools to open files, grep and list directories

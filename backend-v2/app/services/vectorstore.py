@@ -1,3 +1,4 @@
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -259,25 +260,56 @@ _HYBRID_SQL = text(
         SELECT id, SUM(1.0 / (:rrf_k + rnk)) AS score
         FROM (SELECT id, rnk FROM vec UNION ALL SELECT id, rnk FROM kw) ranked
         GROUP BY id
+    ),
+    weighted AS (
+        SELECT f.id, f.score * CASE
+                 WHEN e.cmetadata->>'source' ~* :test_re THEN :test_w
+                 WHEN e.cmetadata->>'source' ~* :log_re THEN :log_w
+                 ELSE 1.0 END AS score
+        FROM fused f JOIN langchain_pg_embedding e ON e.id = f.id
     )
-    SELECT e.document, e.cmetadata, f.score, v.rnk AS vector_rank, k.rnk AS keyword_rank, v.dist AS vector_distance
-    FROM fused f
-    JOIN langchain_pg_embedding e ON e.id = f.id
-    LEFT JOIN vec v ON v.id = f.id
-    LEFT JOIN kw k ON k.id = f.id
-    ORDER BY f.score DESC, v.rnk NULLS LAST, k.rnk NULLS LAST
+    SELECT e.document, e.cmetadata, w.score, v.rnk AS vector_rank, k.rnk AS keyword_rank, v.dist AS vector_distance
+    FROM weighted w
+    JOIN langchain_pg_embedding e ON e.id = w.id
+    LEFT JOIN vec v ON v.id = w.id
+    LEFT JOIN kw k ON k.id = w.id
+    ORDER BY w.score DESC, v.rnk NULLS LAST, k.rnk NULLS LAST
     LIMIT :k
     """
 )
 
 
-def hybrid_search(collection_name: str, query: str, ts_query: str | None, k: int) -> list[Document]:
+# Paths of test files and changelogs (Postgres regex, case-insensitive), weighted in hybrid_search.
+TEST_FILE_PATTERN = r"(^|/)(tests?|__tests__|specs?)/|\.(test|spec)\.[a-z0-9]+$|(^|/)test_[^/]*\.py$|_test\.(py|go)$"
+CHANGELOG_PATTERN = r"(^|/)(history|changelog|changes|news|releases?)(\.[a-z0-9]+)?$"
+_TEST_FILE = re.compile(TEST_FILE_PATTERN, re.I)
+_CHANGELOG = re.compile(CHANGELOG_PATTERN, re.I)
+
+
+def file_weight(path: str, test_weight: float, changelog_weight: float) -> float:
+    """The same weighting as in _HYBRID_SQL, for code that re-orders results in Python (the reranker)."""
+    if _TEST_FILE.search(path):
+        return test_weight
+    if _CHANGELOG.search(path):
+        return changelog_weight
+    return 1.0
+
+
+def hybrid_search(
+    collection_name: str,
+    query: str,
+    ts_query: str | None,
+    k: int,
+    test_weight: float = 1.0,
+    changelog_weight: float = 1.0,
+) -> list[Document]:
     """
     Keyword (full-text, ts_rank) + vector (cosine) search fused with RRF — one SQL round trip.
     ts_query is a to_tsquery() expression built by retriever.keyword_query.
     Falls back to plain vector search when there are no keywords, the full-text column isn't
     set up yet, or the hybrid query fails for any reason — a question is never lost to this.
     Each Document gets metadata["retrieval"] = {score, vector_rank, keyword_rank} for debugging/eval.
+    test_weight / changelog_weight multiply the fused score of test files / changelogs (1 = no change).
     """
     if not ts_query or not ensure_hybrid_search_schema():
         return similarity_search(collection_name, query, k)
@@ -290,6 +322,10 @@ def hybrid_search(collection_name: str, query: str, ts_query: str | None, k: int
         "pool": max(settings.hybrid_candidates, k),
         "rrf_k": settings.rrf_k,
         "overview": OVERVIEW_SOURCE,
+        "test_re": TEST_FILE_PATTERN,
+        "test_w": test_weight,
+        "log_re": CHANGELOG_PATTERN,
+        "log_w": changelog_weight,
     }
     try:
         with _engine.connect() as conn:

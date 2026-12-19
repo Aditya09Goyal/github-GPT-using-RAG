@@ -93,6 +93,11 @@ class Settings(BaseSettings):
     # to the question is above this (0 = identical, 1 = unrelated). Stops off-topic questions
     # from getting 8 random chunks. Tune it with scripts/eval.py; set to 2 to switch it off.
     max_vector_distance: float = 0.8
+    # Test files and changelogs repeat a function's exact name many times (test/res.send.js, History.md),
+    # so keyword search ranks them above the code that implements it. Their fused score is multiplied
+    # by these weights — unless the question is about tests / changes. 1 = treat them like any file.
+    test_file_weight: float = 0.5
+    changelog_weight: float = 0.5
     # Cross-encoder re-ranking of the fused results. It reads the question and each chunk together,
     # so it orders them much better than either search alone — but it needs ~100 MB more RAM.
     # Measured peak of one process: API + embedding model + reranker ≈ 410 MB (fits 512 MB), but
@@ -149,11 +154,17 @@ class Settings(BaseSettings):
     rate_limit_chat: str = "10/minute;150/day"
     rate_limit_index: str = "5/minute;30/day"
     rate_limit_auth: str = "20/minute"  # per IP, login endpoints
+    rate_limit_chat_save: str = "60/minute"  # saving chat history (once per answer / thumbs click)
     # memory:// = per process. With several processes use a shared store, e.g. redis://host:6379
     rate_limit_storage_uri: str = "memory://"
 
     # --- Request size ---
     max_request_bytes: int = 256_000  # bodies larger than this are refused before they are read
+
+    # --- API docs (/docs, /redoc, /openapi.json) ---
+    # None = auto: on when the API runs on this machine (BACKEND_URL on localhost), off in production,
+    # so strangers don't get a ready-made map of every endpoint. true / false forces it either way.
+    api_docs: bool | None = None
 
     # --- CORS ---
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
@@ -168,6 +179,12 @@ class Settings(BaseSettings):
     def cookie_secure(self) -> bool:
         """Secure cookies whenever the API is served over https (always in production)."""
         return urlparse(self.backend_url).scheme == "https"
+
+    @property
+    def api_docs_enabled(self) -> bool:
+        if self.api_docs is not None:
+            return self.api_docs
+        return urlparse(self.backend_url).hostname in {"localhost", "127.0.0.1", "::1"}
 
     @property
     def cookie_path(self) -> str:

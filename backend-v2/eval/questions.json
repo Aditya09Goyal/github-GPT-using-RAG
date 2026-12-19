@@ -4,7 +4,8 @@
   "repos": [
     {
       "repo_url": "https://github.com/Aditya09Goyal/github-GPT-using-RAG",
-      "notes": "Ground truth written against the main branch (default branch, so no ref). Run with --index to index it first, or index it in the app.",
+      "notes": "Ground truth written against the main branch (default branch, so no ref). Run with --index to index it first, or index it in the app. This file itself is excluded from the results: it holds every question word for word, so it would otherwise rank first for all of them.",
+      "exclude_files": ["backend-v2/eval/questions.json"],
       "questions": [
         {
           "id": "ghgpt-01",

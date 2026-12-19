@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Check, Github, Loader2, Star } from "lucide-react";
 import { indexRepo, ApiError } from "../api/client";
-import { collectionFromRepo, parseGithubUrl } from "../lib/repo";
+import { collectionFromRepo, parseGithubUrl, validRef } from "../lib/repo";
 import type { IndexJob, Repo, User } from "../types/api";
 
 interface GhRepo {
@@ -35,10 +35,6 @@ const LANG_COLORS: Record<string, string> = {
 };
 
 const STEPS = ["Download", "Chunk", "Embed", "Done"];
-
-// Same rule as the backend: a branch, tag or full commit SHA (never starting with "-")
-const REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/+-]{0,99}$/;
-const validRef = (r: string) => !r || (REF_PATTERN.test(r) && !r.includes("..") && !/(\.lock|\/|\.)$/.test(r));
 
 // which step the backend's stage text belongs to
 function stepOf(job: IndexJob | null): number {

@@ -236,3 +236,21 @@ def test_off_topic_questions_get_no_chunks_but_real_ones_do(db):
     )
     assert docs[0].metadata["source"] == "src/hooks/useAuth.ts"
     assert "vector_distance" in docs[0].metadata["retrieval"]
+
+
+def test_test_files_and_changelogs_rank_below_the_code(db):
+    """Keyword search alone puts the test (it repeats res.status 4 times) first; the weight fixes that."""
+    chunks = [
+        Chunk("File: test/res.status.js\nres.status res.status res.status res.status should set the code", "test/res.status.js", 0, 1, 2),
+        Chunk("File: History.md\n5.0.0: res.status now validates res.status codes", "History.md", 0, 1, 2),
+        Chunk("File: lib/response.js\nres.status = function status(code) { this.statusCode = code }", "lib/response.js", 0, 1, 2),
+    ]
+    vectorstore.add_chunks_to_store(NOISE + chunks, "weights")
+    question = "How does res.status set the code?"
+    plain = retriever.hybrid_search("weights", question, retriever.keyword_query(question), 3)
+    assert plain[0].metadata["source"] == "test/res.status.js"  # the problem, without weights
+    docs = retriever.retrieve_relevant_chunks(question, "weights", top_k=3, mode="hybrid")
+    assert docs[0].metadata["source"] == "lib/response.js"
+    # asking about the tests keeps them at full weight
+    docs = retriever.retrieve_relevant_chunks("Which test checks res.status?", "weights", top_k=3, mode="hybrid")
+    assert docs[0].metadata["source"] == "test/res.status.js"

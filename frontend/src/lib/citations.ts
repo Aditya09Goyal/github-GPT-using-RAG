@@ -21,3 +21,7 @@ export function citationsOf(m: ChatMessage): Citation[] {
 }
 
 export const baseName = (path: string) => path.split("/").pop() ?? path;
+
+/** Answers saved before the backend fix can hold gpt-oss's own markers (【1†L102-L115】): show them as [1]. */
+export const tidyCitations = (t: string) =>
+  t.replace(/【\s*(\d{1,2})\s*(?:[:†][^】\n]{0,60})?\s*】/g, "[$1]").replace(/【[^】\n]{0,60}】/g, "");

@@ -7,7 +7,7 @@ from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.ratelimit import limiter
 from app.schemas.repo import COLLECTION_NAME_PATTERN, IndexJobStatus, IndexRepoRequest
-from app.services import jobs, user_repos
+from app.services import chats, jobs, user_repos
 from app.services.indexer import collection_name_for
 from app.services.vectorstore import collection_exists, delete_collection
 
@@ -116,12 +116,14 @@ def index_status(collection_name: str, user: dict = Depends(current_user)):
 @router.delete("/{collection_name}", status_code=204)
 def remove_repo(collection_name: str, user: dict = Depends(current_user)):
     """
-    Removes the repo from YOUR list. The vectors are deleted only when no user has it anymore.
+    Removes the repo from YOUR list, and your saved chat with it.
+    The vectors are deleted only when no user has it anymore.
     """
     _check_name(collection_name)
     if not user_repos.has_repo(user["sub"], collection_name):
         raise HTTPException(status_code=404, detail="This repo isn't in your list.")
     if jobs.is_active(collection_name):
         raise HTTPException(status_code=409, detail="This repo is still being indexed.")
+    chats.delete_chat(user["sub"], collection_name)
     if user_repos.remove_repo(user["sub"], collection_name) == 0:
         delete_collection(collection_name)

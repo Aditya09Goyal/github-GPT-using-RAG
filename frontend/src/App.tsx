@@ -7,7 +7,8 @@ import IndexPanel from "./components/IndexPanel";
 import StatusBar, { type ServerState } from "./components/StatusBar";
 import Logo from "./components/Logo";
 import { Toaster, toast } from "react-hot-toast";
-import { ApiError, health, indexRepo, listRepos, loginUrl, logout as logoutApi, me, removeRepo as removeRepoApi, streamQuestion } from "./api/client";
+import { ApiError, getChat, health, indexRepo, listRepos, loginUrl, logout as logoutApi, me, removeRepo as removeRepoApi, saveChat, streamQuestion } from "./api/client";
+import { fromSaved, pickInitial, toSaved } from "./lib/chatSync";
 import { clearUserHint, consumeLoginRedirect, loadUserHint, saveUserHint } from "./lib/auth";
 import { Github } from "lucide-react";
 import { load, save } from "./lib/storage";
@@ -93,6 +94,25 @@ function App({ user, authError }: { user: User | null; authError: string | null 
   const [reindexing, setReindexing] = useState<Record<string, ReindexState>>({});
   const abortRef = useRef<AbortController | null>(null);
 
+  // ---- chats are saved on the server too, so they follow the user to any device ----
+  const chatsRef = useRef(chats);
+  chatsRef.current = chats;
+  // per repo: the messages the server is known to hold (starts as "what this browser had", so nothing is re-sent on load)
+  const savedRef = useRef<Record<string, ChatMessage[]> | null>(null);
+  if (savedRef.current === null) savedRef.current = { ...chats };
+  const [synced, setSynced] = useState<ReadonlySet<string>>(() => new Set()); // repos loaded from the server in this visit
+  const loadingChats = useRef(new Set<string>());
+  const saveQueue = useRef<Record<string, Promise<void>>>({});
+  // repos whose latest messages the server hasn't confirmed yet (kept across reloads, so they're never lost)
+  const unsavedKey = key("chats-unsaved");
+  const isUnsaved = (name: string) => load<string[]>(unsavedKey, []).includes(name);
+  const markUnsaved = (names: string[], on: boolean) => {
+    const set = new Set(load<string[]>(unsavedKey, []));
+    const before = set.size;
+    names.forEach((n) => (on ? set.add(n) : set.delete(n)));
+    if (set.size !== before) save(unsavedKey, [...set]);
+  };
+
   const repo = repos.find((r) => r.name === active) ?? null;
   const messages = useMemo(() => (active ? chats[active] ?? [] : []), [chats, active]);
   const files = useMemo(() => [...new Set(messages.flatMap((m) => m.sources ?? []))], [messages]);
@@ -121,6 +141,61 @@ function App({ user, authError }: { user: User | null; authError: string | null 
     const trimmed = Object.fromEntries(Object.entries(chats).map(([k, v]) => [k, v.slice(-60)]));
     save(key("chats"), trimmed);
   }, [chats, user]);
+
+  // load the open repo's chat from the server once per visit (retried when the sleeping server wakes up)
+  useEffect(() => {
+    if (!user || !active || synced.has(active) || loadingChats.current.has(active)) return;
+    const name = active;
+    const before = chatsRef.current[name];
+    loadingChats.current.add(name);
+    getChat(name)
+      .then((res) => {
+        if (chatsRef.current[name] !== before) {
+          delete savedRef.current![name]; // changed while loading: this browser's copy is newer → upload it
+        } else {
+          const pick = pickInitial(before, fromSaved(res.messages), isUnsaved(name));
+          if (pick.upload) delete savedRef.current![name];
+          else {
+            savedRef.current![name] = pick.messages;
+            if (pick.messages !== before && (pick.messages.length || before)) setChats((c) => ({ ...c, [name]: pick.messages }));
+          }
+        }
+        setSynced((s) => new Set(s).add(name));
+      })
+      .catch((e) => {
+        // 404: the repo isn't in this user's server-side list (removed on another device) — nothing to sync
+        if (e instanceof ApiError && e.status === 404) setSynced((s) => new Set(s).add(name));
+        // otherwise (server asleep, network): try again on the next change of repo / server state
+      })
+      .finally(() => loadingChats.current.delete(name));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, active, synced, server]);
+
+  // save changed chats ~1 s after they stop changing (never while an answer is still streaming)
+  useEffect(() => {
+    if (!user) return;
+    const changed = Object.keys(chats).filter((n) => savedRef.current![n] !== chats[n]);
+    if (!changed.length) return;
+    markUnsaved(changed, true); // at once, so a reload in the next second can't lose them
+    const t = setTimeout(() => {
+      for (const name of changed) {
+        const msgs = chatsRef.current[name];
+        if (!msgs || savedRef.current![name] === msgs || msgs.some((m) => m.streaming) || !synced.has(name)) continue;
+        savedRef.current![name] = msgs;
+        const body = toSaved(msgs);
+        saveQueue.current[name] = (saveQueue.current[name] ?? Promise.resolve())
+          .then(() => saveChat(name, body))
+          .then(() => {
+            if (savedRef.current![name] === msgs) markUnsaved([name], false);
+          })
+          .catch(() => {
+            /* stays marked unsaved: uploaded with the next change, or on the next visit */
+          });
+      }
+    }, 1000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chats, synced, user]);
 
   // the repo list itself comes from the server, so it follows the user to any device
   useEffect(() => {
@@ -193,6 +268,14 @@ function App({ user, authError }: { user: User | null; authError: string | null 
     removeRepoApi(name).catch(() => {});
     setRepos((l) => l.filter((r) => r.name !== name));
     setChats(({ [name]: _removed, ...rest }) => rest);
+    // the server deletes the saved chat together with the repo
+    delete savedRef.current![name];
+    markUnsaved([name], false);
+    setSynced((s) => {
+      const next = new Set(s);
+      next.delete(name);
+      return next;
+    });
     if (active === name) {
       setActive(null);
       setTabs([]);

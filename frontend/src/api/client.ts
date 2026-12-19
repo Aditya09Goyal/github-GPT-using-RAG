@@ -1,4 +1,5 @@
 import type { Citation, IndexRepoRequest, IndexJob, ChatRequest, ChatResponse, User } from "../types/api";
+import type { SavedMessage } from "../lib/chatSync";
 
 // Default "/api": the frontend's own origin, proxied to the backend (vercel.json in production,
 // vite.config.ts in dev). Same origin = the HttpOnly login cookie is first-party and works in every browser.
@@ -104,6 +105,12 @@ export async function removeRepo(name: string): Promise<void> {
   const res = await fetch(`${BASE_URL}/repos/${encodeURIComponent(name)}`, { ...COMMON, method: "DELETE", headers: CSRF_HEADER });
   if (!res.ok && res.status !== 404) throw new ApiError(`Couldn't remove (${res.status})`, res.status);
 }
+
+// the signed-in user's saved chat with one of their repos (follows them to any device)
+export const getChat = (name: string) => request<{ messages: SavedMessage[]; updated_at?: string }>(`/chats/${encodeURIComponent(name)}`);
+
+export const saveChat = (name: string, messages: SavedMessage[]) =>
+  request<{ updated_at: string | null }>(`/chats/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ messages }) });
 
 export interface StreamHandlers {
   // citations is empty when talking to an older backend

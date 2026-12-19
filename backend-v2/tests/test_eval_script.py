@@ -116,3 +116,34 @@ def test_end_to_end_run_writes_csvs(tmp_path, monkeypatch):
         rows = list(csv.DictReader(f))
     assert rows[0]["first_hit_rank"] == "1"
     assert rows[0]["retrieved"].startswith("src/hooks/useAuth.ts#L3-L6")
+
+
+def test_this_repo_excludes_its_own_answer_key():
+    sets = ev.load_questions(ev.DEFAULT_QUESTIONS)
+    own = [s for s in sets if "github-GPT-using-RAG" in s.repo_url]
+    assert own and own[0].exclude_files == ["backend-v2/eval/questions.json"]
+    assert (ROOT.parent / own[0].exclude_files[0]).is_file()
+    assert all(not s.exclude_files for s in sets if s not in own)  # other repos are scored as they are
+
+
+def test_excluding_drops_only_those_files_and_keeps_top_k(monkeypatch):
+    from langchain_core.documents import Document
+
+    from app.services import rag_chain
+
+    calls = []
+
+    def fake_retrieve(query, collection_name, top_k=None, **kwargs):
+        calls.append(top_k)
+        order = ["key.json", "a.py", "key.json", "b.py", "c.py", "d.py", "e.py", "f.py", "g.py", "h.py"]
+        return [Document(page_content=p, metadata={"source": p}) for p in order][:top_k]
+
+    monkeypatch.setattr(rag_chain, "retrieve_relevant_chunks", fake_retrieve)
+    with ev.excluding(["key.json"]):
+        docs = rag_chain.retrieve_relevant_chunks("q", "repo", top_k=6, mode="hybrid")
+    assert [d.metadata["source"] for d in docs] == ["a.py", "b.py", "c.py", "d.py", "e.py", "f.py"]
+    assert calls == [6 + ev.EXCLUDE_HEADROOM]
+    assert rag_chain.retrieve_relevant_chunks is fake_retrieve  # restored afterwards
+
+    with ev.excluding([]):  # nothing to exclude: untouched
+        assert rag_chain.retrieve_relevant_chunks is fake_retrieve
