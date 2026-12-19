@@ -9,7 +9,7 @@ import Logo from "./components/Logo";
 import { Toaster, toast } from "react-hot-toast";
 import { ApiError, health, indexRepo, listRepos, loginUrl, logout as logoutApi, me, removeRepo as removeRepoApi, streamQuestion } from "./api/client";
 import { clearUserHint, consumeLoginRedirect, loadUserHint, saveUserHint } from "./lib/auth";
-import { Database, Github, MessageSquareText, Sparkles } from "lucide-react";
+import { Github } from "lucide-react";
 import { load, save } from "./lib/storage";
 import { parseGithubUrl, uid } from "./lib/repo";
 import { hasLines } from "./lib/citations";
@@ -346,74 +346,61 @@ function App({ user, authError }: { user: User | null; authError: string | null 
         <main className="app-glow flex min-w-0 flex-1 flex-col">
           {welcome ? (
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex items-center gap-2 border-b border-line bg-side px-3 py-2.5 md:hidden">
-                <button onClick={() => setMenu(true)} className="rounded-md border border-line px-2 py-1 text-xs text-muted">
-                  Menu
-                </button>
-                <Logo className="h-6 w-6" />
-                <span className="font-extrabold tracking-tight">GitHub-GPT</span>
-              </div>
-              <div className="relative flex min-h-0 flex-1">
-                <div className="aurora" aria-hidden />
-                <div className="dot-grid" aria-hidden />
-                <div className="scroll-thin relative flex flex-1 justify-center overflow-y-auto px-4 py-10">
-                  {/* my-auto (not items-center) so tall content scrolls instead of being cut off at the top on phones */}
-                  <div className="my-auto w-full max-w-2xl animate-blurIn text-center">
-                    <div className="mx-auto w-fit animate-float">
-                      <div className="rounded-2xl animate-glow">
-                        <Logo className="h-14 w-14" />
-                      </div>
-                    </div>
-                    <h1 className="mt-6 text-3xl font-extrabold tracking-tight sm:text-5xl">
-                      Chat with any <span className="text-gradient whitespace-nowrap">GitHub repository</span>
-                    </h1>
-                    <p className="mx-auto mt-4 max-w-lg text-[15px] leading-relaxed text-muted">
-                      Paste a public repo. GitHub-GPT reads its code, and answers your questions using only the real files — with sources you can open.
+              {/* phones: the sidebar (repos, theme, logout) opens from here once signed in */}
+              {user && (
+                <div className="flex items-center gap-2 border-b border-line bg-side px-3 py-2.5 md:hidden">
+                  <button onClick={() => setMenu(true)} className="rounded-md border border-line px-2 py-1 text-xs text-muted">
+                    Menu
+                  </button>
+                </div>
+              )}
+              <div className="scroll-thin flex min-h-0 flex-1 justify-center overflow-y-auto px-4 py-10">
+                {/* my-auto (not items-center) so tall content scrolls instead of being cut off at the top on phones */}
+                <div className="my-auto w-full max-w-[520px]">
+                  <div className="flex items-center gap-2.5">
+                    <Logo className="h-7 w-7" />
+                    <span className="text-lg">GitHub-GPT</span>
+                  </div>
+                  <p className="mt-3 text-[15px] leading-relaxed text-muted">
+                    Ask questions about a GitHub repository's code. Answers cite the exact files and lines.
+                  </p>
+
+                  {/* a static example of an answer — not a live demo */}
+                  <div className="mt-6 rounded-[6px] border border-line bg-panel px-4 py-3 font-mono text-[12.5px] leading-relaxed">
+                    <p>
+                      <span className="text-muted">Q:</span> Where is the JWT token verified?
                     </p>
-                    <div className="mx-auto mt-8 max-w-xl text-left">
-                      {user ? (
-                        <IndexPanel user={user} onIndexed={onIndexed} onAuthExpired={() => logout("Your login expired — sign in again.")} autoFocus />
-                      ) : (
-                        <div className="flex flex-col items-center gap-3 animate-popIn">
-                          <a href={loginUrl} className="btn-primary px-6 py-3 text-[15px]">
-                            <Github size={19} /> Sign in with GitHub
-                          </a>
-                          <p className="text-xs text-muted">Free · we only read your public GitHub profile.</p>
-                          {authError && <p className="rounded-lg border border-bad/40 bg-bad/10 px-3 py-1.5 text-xs text-bad animate-popIn">{authError}</p>}
-                        </div>
-                      )}
-                    </div>
-                    <div className="mx-auto mt-12 grid max-w-xl gap-3 text-left sm:grid-cols-3">
-                      {(
-                        [
-                          [Database, "Index", "Code is split into chunks and embedded into pgvector."],
-                          [MessageSquareText, "Ask", "Your question finds the 8 most relevant chunks."],
-                          [Sparkles, "Answer", "Groq's LLM answers from them and cites the files."],
-                        ] as const
-                      ).map(([Icon, t, d], i) => (
-                        <div
-                          key={t}
-                          className="lift group relative overflow-hidden rounded-xl border border-line bg-panel/80 p-4 shadow-sm backdrop-blur animate-popIn"
-                          style={{ animationDelay: `${150 + i * 90}ms` }}
-                        >
-                          <span className="absolute inset-x-0 top-0 h-0.5 origin-left scale-x-0 bg-gradient-to-r from-accent-fill to-accent-2 transition-transform duration-300 group-hover:scale-x-100" />
-                          <div className="flex items-center gap-2 text-sm font-semibold">
-                            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent-soft text-accent transition-transform duration-300 group-hover:rotate-6 group-hover:scale-110">
-                              <Icon size={15} />
-                            </span>
-                            <span className="font-mono text-[11px] text-muted">0{i + 1}</span>
-                            {t}
-                          </div>
-                          <p className="mt-2 text-xs leading-relaxed text-muted">{d}</p>
-                        </div>
-                      ))}
-                    </div>
-                    {repo && showNew && (
-                      <button onClick={() => setShowNew(false)} className="mt-6 text-sm text-muted underline-offset-4 transition-colors hover:text-text hover:underline">
-                        ← Back to {repo.repo}
-                      </button>
+                    <p className="mt-1">
+                      <span className="text-muted">A:</span> In app/core/auth.py, current_user() reads the token and decode_token() checks its signature and expiry…
+                    </p>
+                    <p className="mt-2 text-muted">
+                      Sources: <span className="text-text">app/core/auth.py</span>&nbsp;&nbsp;L44–L76
+                    </p>
+                  </div>
+
+                  <div className="mt-6">
+                    {user ? (
+                      <IndexPanel user={user} onIndexed={onIndexed} onAuthExpired={() => logout("Your login expired — sign in again.")} autoFocus />
+                    ) : (
+                      <>
+                        {authError && <p className="mb-3 rounded-[6px] border border-bad px-3 py-2 text-sm text-bad">{authError}</p>}
+                        <a href={loginUrl} className="inline-flex items-center gap-2 rounded-[6px] bg-text px-4 py-2 text-sm font-medium text-bg transition-opacity hover:opacity-90">
+                          <Github size={16} /> Sign in with GitHub
+                        </a>
+                        <p className="mt-2 text-xs text-muted">Only your public GitHub profile is read.</p>
+                      </>
                     )}
                   </div>
+
+                  {repo && showNew && (
+                    <button onClick={() => setShowNew(false)} className="mt-4 text-sm text-muted underline-offset-4 hover:text-text hover:underline">
+                      ← Back to {repo.repo}
+                    </button>
+                  )}
+
+                  <p className="mt-10 border-t border-line pt-3 text-xs leading-relaxed text-muted">
+                    How it works: hybrid search (keyword + vector, merged with RRF) → LLM answer that only uses the retrieved code.
+                  </p>
                 </div>
               </div>
             </div>

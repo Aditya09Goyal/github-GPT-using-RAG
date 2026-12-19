@@ -86,7 +86,7 @@ export default function ChatView({ repo, messages, loading, onSend, onStop, onOp
                 <Sparkles size={28} />
               </div>
               <h2 className="text-2xl font-bold tracking-tight sm:text-[32px] sm:leading-tight">
-                👋 Ask anything about <span className="text-gradient">{repo.repo}</span>
+                👋 Ask anything about <span className="text-accent">{repo.repo}</span>
               </h2>
               <p className="mx-auto mt-3 max-w-md text-[14.5px] leading-relaxed text-muted">
                 Answers come only from this repository's code, with exact file &amp; line sources you can open.

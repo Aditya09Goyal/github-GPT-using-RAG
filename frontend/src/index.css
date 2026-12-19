@@ -164,14 +164,6 @@ input:focus-visible, textarea:focus-visible { outline: none; } /* their wrapper 
   .expand > * { min-height: 0; overflow: hidden; }
 
   /* ---------- text effects ---------- */
-  .text-gradient {
-    background-image: linear-gradient(90deg, rgb(var(--accent)), rgb(var(--accent-2)), rgb(var(--accent)));
-    background-size: 200% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    animation: pan 6s linear infinite;
-  }
   .text-shimmer {
     background-image: linear-gradient(90deg, rgb(var(--muted)) 35%, rgb(var(--text)) 50%, rgb(var(--muted)) 65%);
     background-size: 200% 100%;
@@ -185,36 +177,9 @@ input:focus-visible, textarea:focus-visible { outline: none; } /* their wrapper 
     background-size: 200% 100%;
     animation: pan 1.6s linear infinite;
   }
-
-  /* ---------- welcome screen backdrop ---------- */
-  .aurora { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-  .aurora::before, .aurora::after {
-    content: "";
-    position: absolute;
-    width: 46rem;
-    height: 46rem;
-    border-radius: 9999px;
-    filter: blur(100px);
-    opacity: 0.13;
-  }
-  .aurora::before { background: rgb(var(--accent-fill)); top: -18rem; left: -12rem; animation: drift 18s ease-in-out infinite alternate; }
-  .aurora::after { background: rgb(var(--accent-2)); bottom: -22rem; right: -14rem; animation: drift 22s ease-in-out infinite alternate-reverse; }
-  .dark .aurora::before, .dark .aurora::after { opacity: 0.18; }
-  .dot-grid {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background-image: radial-gradient(rgb(var(--text) / 0.06) 1px, transparent 1px);
-    background-size: 22px 22px;
-    mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%);
-  }
 }
 
 @keyframes pan { to { background-position: -200% 0; } }
-@keyframes drift {
-  0% { transform: translate(0, 0) scale(1); }
-  100% { transform: translate(6rem, 4rem) scale(1.15); }
-}
 @keyframes bandIn {
   0% { opacity: 0; transform: scaleX(0.96); transform-origin: left; }
   35% { opacity: 1; background-color: rgb(var(--warm) / 0.18); }
