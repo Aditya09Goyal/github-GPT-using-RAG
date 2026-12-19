@@ -1,0 +1,265 @@
+{
+  "version": 2,
+  "description": "HELD-OUT evaluation set. Written after every retrieval setting (hybrid search + RRF, top-k, query routing, the 0.5 test-file / changelog weight, the reranker) was frozen at commit 7e81054, about a repository the pipeline was never tuned or debugged on. Use it only to REPORT results: if any setting is changed because of these numbers, the set is no longer held out and a new one has to be written. Same format as questions.json: expected_files = files that contain the answer (a hit on ANY of them counts), reference_answer = what the LLM judge compares against.",
+  "repos": [
+    {
+      "repo_url": "https://github.com/axios/axios",
+      "ref": "v1.22.0",
+      "notes": "Pinned to v1.22.0; ground truth checked against that tag. JavaScript, with a large tests/ folder, a 2000-line CHANGELOG.md and docs in four languages, so test files, changelog and docs all compete with the source for every question.",
+      "questions": [
+        {
+          "id": "ax-01",
+          "question": "How does a request flow through axios, from calling axios.get to the adapter that sends it?",
+          "expected_files": ["lib/core/Axios.js", "lib/core/dispatchRequest.js", "lib/adapters/adapters.js"],
+          "reference_answer": "The get alias on Axios.prototype merges its arguments into a config and calls request(), which calls _request. _request merges the config with the instance defaults (mergeConfig), validates the transitional and paramsSerializer options, sets the method (default 'get', lowercased), flattens headers.common and the method's headers into an AxiosHeaders object, and builds the request and response interceptor chains around dispatchRequest. dispatchRequest throws if the request was cancelled, runs transformRequest on the data, sets Content-Type to application/x-www-form-urlencoded for post/put/patch if none is set, picks the adapter with adapters.getAdapter(config.adapter || defaults.adapter) and calls it. On the response it records response.duration, runs transformResponse and wraps the headers in AxiosHeaders.",
+          "tags": ["architecture", "multi_file"]
+        },
+        {
+          "id": "ax-02",
+          "question": "In what order do request interceptors and response interceptors run?",
+          "expected_files": ["lib/core/Axios.js", "lib/defaults/transitional.js"],
+          "reference_answer": "Response interceptors run in the order they were added (they are pushed onto the chain). Request interceptors run in reverse order by default: the transitional option legacyInterceptorReqResOrdering defaults to true, so each one is unshifted onto the chain and the last one added runs first. With legacyInterceptorReqResOrdering set to false they are pushed and run in the order added. Interceptors whose runWhen(config) returns false are skipped.",
+          "tags": ["concept"]
+        },
+        {
+          "id": "ax-03",
+          "question": "What do the synchronous and runWhen options of interceptors.request.use do?",
+          "expected_files": ["lib/core/InterceptorManager.js", "lib/core/Axios.js"],
+          "reference_answer": "InterceptorManager.use(fulfilled, rejected, options) stores a handler with synchronous (default false) and runWhen (default null) and returns an id. In Axios._request an interceptor whose runWhen(config) returns false is left out. If every request interceptor is synchronous, axios runs them one after another in a plain loop and calls dispatchRequest directly; if any is asynchronous (the default), the whole chain is built as a promise chain: Promise.resolve(config).then(...) through the request interceptors, dispatchRequest and the response interceptors.",
+          "tags": ["identifier", "multi_file"]
+        },
+        {
+          "id": "ax-04",
+          "question": "How does InterceptorManager.eject remove an interceptor?",
+          "expected_files": ["lib/core/InterceptorManager.js"],
+          "reference_answer": "use() returns an increasing id and records it in a Map with the handler and its index. eject(id) looks the id up (a canonical numeric string is turned into a number), removes the entry and sets that slot of handlers to null instead of splicing, so other indexes stay valid; trailing nulls are trimmed unless a forEach is in progress. forEach skips null slots, and clear() replaces handlers with an empty array.",
+          "tags": ["identifier"]
+        },
+        {
+          "id": "ax-05",
+          "question": "How does mergeConfig merge the instance defaults with a request's config?",
+          "expected_files": ["lib/core/mergeConfig.js"],
+          "reference_answer": "mergeConfig(config1, config2) builds a null-prototype object and, for every key, uses a strategy from mergeMap: url, method and data come only from config2 (valueFromConfig2); most options such as baseURL, timeout, adapter, transformRequest/transformResponse, withCredentials and maxContentLength use defaultToConfig2 (config2 if defined, else config1); headers are deep-merged case-insensitively (mergeHeaders); params are copied by mergeParams without recursive merging and checked for cycles; validateStatus uses mergeDirectKeys so an explicit undefined is kept; any other key is deep-merged (mergeDeepProperties). Plain objects are copied, arrays sliced, and __proto__ / constructor / prototype keys are skipped.",
+          "tags": ["identifier"]
+        },
+        {
+          "id": "ax-06",
+          "question": "What are the default timeout, maxContentLength and validateStatus in axios?",
+          "expected_files": ["lib/defaults/index.js"],
+          "reference_answer": "In lib/defaults/index.js: timeout 0 (no timeout), maxContentLength -1 and maxBodyLength -1 (no limit), validateStatus accepts 200 <= status < 300. Other defaults: adapter ['xhr', 'http', 'fetch'], xsrfCookieName 'XSRF-TOKEN', xsrfHeaderName 'X-XSRF-TOKEN', and headers.common Accept 'application/json, text/plain, */*'.",
+          "tags": ["identifier"]
+        },
+        {
+          "id": "ax-07",
+          "question": "How does the default transformRequest serialize the request body?",
+          "expected_files": ["lib/defaults/index.js"],
+          "reference_answer": "An HTML form becomes FormData. FormData is sent as is, or converted with formDataToJSON and JSON.stringify when Content-Type is application/json. ArrayBuffer, Buffer, streams, File, Blob and ReadableStream pass through; an ArrayBufferView is replaced by its buffer. URLSearchParams sets Content-Type application/x-www-form-urlencoded;charset=utf-8 and is sent as a string. A plain object is encoded with toURLEncodedForm when Content-Type is x-www-form-urlencoded, or with toFormData for a FileList or multipart/form-data; otherwise objects (or any data with a JSON content type) get Content-Type application/json if none is set and are serialized by stringifySafely, which keeps a string that already parses as JSON.",
+          "tags": ["identifier"]
+        },
+        {
+          "id": "ax-08",
+          "question": "When does transformResponse parse the response as JSON, and when does invalid JSON throw an error?",
+          "expected_files": ["lib/defaults/index.js", "lib/defaults/transitional.js"],
+          "reference_answer": "Response objects and ReadableStreams are returned untouched. A non-empty string is parsed with JSON.parse (using parseReviver if given) when forcedJSONParsing is on (default true) and no responseType is set, or when responseType is 'json'. If parsing fails it is silent and the raw string is returned, unless silentJSONParsing is false and responseType is 'json': then a SyntaxError is rethrown as an AxiosError with code ERR_BAD_RESPONSE and the response attached.",
+          "tags": ["identifier", "multi_file"]
+        },
+        {
+          "id": "ax-09",
+          "question": "How does settle decide whether to resolve or reject the request promise?",
+          "expected_files": ["lib/core/settle.js"],
+          "reference_answer": "settle resolves when response.status is falsy, when there is no validateStatus, or when validateStatus(status) returns true. Otherwise it rejects with an AxiosError 'Request failed with status code <status>', code ERR_BAD_REQUEST for 4xx statuses and ERR_BAD_RESPONSE for the rest, carrying config, request and response.",
+          "tags": ["identifier"]
+        },
+        {
+          "id": "ax-10",
+          "question": "How are baseURL and a relative request url combined into the full URL?",
+          "expected_files": ["lib/core/buildFullPath.js", "lib/helpers/combineURLs.js", "lib/helpers/isAbsoluteURL.js"],
+          "reference_answer": "buildFullPath first rejects http(s): URLs missing '//' after the scheme with ERR_INVALID_URL (credentials and query values are redacted in the message). If baseURL is set and the url is relative (isAbsoluteURL tests for '<scheme>://' or a leading '//'), or allowAbsoluteUrls is false, it returns combineURLs(baseURL, url), which strips trailing slashes from the base and leading slashes from the relative part and joins them with a single '/'. Otherwise the url is returned unchanged.",
+          "tags": ["concept", "multi_file"]
+        },
+        {
+          "id": "ax-11",
+          "question": "What does the allowAbsoluteUrls option do?",
+          "expected_files": ["lib/core/buildFullPath.js", "lib/core/Axios.js"],
+          "reference_answer": "It controls whether an absolute request url may bypass baseURL. Axios._request sets it from the request config, else from the instance defaults, else true. When it is false, buildFullPath always prefixes baseURL (combineURLs) even if the url is absolute; when true, an absolute url is used as is.",
+          "tags": ["identifier"]
+        },
+        {
+          "id": "ax-12",
+          "question": "How does buildURL append the params to the URL?",
+          "expected_files": ["lib/helpers/buildURL.js", "lib/helpers/AxiosURLSearchParams.js"],
+          "reference_answer": "If there are no params the url is returned. paramsSerializer may be a function (used as serialize) or an object with encode and serialize. A custom serialize function is used if given; URLSearchParams are converted with toString(); anything else goes through AxiosURLSearchParams (built with toFormData) and its toString(encode). The default encode is encodeURIComponent but keeps ':', '$' and ',' and turns spaces into '+'. Any '#fragment' is removed, then the query is appended with '?' or '&' depending on whether the url already has one.",
+          "tags": ["identifier", "multi_file"]
+        },
+        {
+          "id": "ax-13",
+          "question": "How are arrays and nested objects in params written into the query string?",
+          "expected_files": ["lib/helpers/toFormData.js", "lib/helpers/AxiosURLSearchParams.js"],
+          "reference_answer": "AxiosURLSearchParams runs toFormData on the params. Its defaultVisitor appends each non-null element of a flat array (or a key ending in '[]') as 'key[]' by default, e.g. ids[]=1&ids[]=2; with indexes: true it writes key[0], key[1]; with indexes: null the plain key is repeated. Nested objects use bracket notation (a[b]=1), or dots with dots: true. Dates are written with toISOString, and nesting deeper than maxDepth (100 by default) throws.",
+          "tags": ["concept"]
+        },
+        {
+          "id": "ax-14",
+          "question": "How does axios choose which adapter sends the request?",
+          "expected_files": ["lib/adapters/adapters.js", "lib/defaults/index.js"],
+          "reference_answer": "defaults.adapter is ['xhr', 'http', 'fetch']. adapters.getAdapter tries each entry in order: a function is used directly; a name is looked up in knownAdapters (an unknown name throws 'Unknown adapter'); the xhr and http adapters are false when the environment lacks XMLHttpRequest or Node's http, and fetch is resolved through getFetch(config). The first usable one wins. If none is usable it throws an AxiosError ERR_NOT_SUPPORT 'There is no suitable adapter to dispatch the request', listing whether each was not supported by the environment or not available in the build.",
+          "tags": ["concept", "multi_file"]
+        },
+        {
+          "id": "ax-15",
+          "question": "What does getFetch do in the fetch adapter?",
+          "expected_files": ["lib/adapters/fetch.js"],
+          "reference_answer": "getFetch(config) takes the fetch, Request, Response and Blob implementations from config.env (own properties only) and returns a fetch adapter for that environment, built by the factory. Adapters are cached in nested Maps (seedCache) keyed by those four values, so the same environment reuses one adapter; every created adapter is recorded in a WeakSet so isFetchAdapter can recognise it. The module's default export is getFetch() for the global environment.",
+          "tags": ["identifier"]
+        },
+        {
+          "id": "ax-16",
+          "question": "How does CancelToken work?",
+          "expected_files": ["lib/cancel/CancelToken.js"],
+          "reference_answer": "new CancelToken(executor) creates a promise and passes a cancel(message, config, request) function to the executor. The first call to cancel sets token.reason to a new CanceledError and resolves the promise, which calls every subscribed listener; later calls do nothing. throwIfRequested() throws the reason if set, subscribe/unsubscribe manage listeners (a listener added after cancellation is called at once), toAbortSignal() returns an AbortSignal that aborts on cancel, and CancelToken.source() returns { token, cancel }.",
+          "tags": ["identifier"]
+        },
+        {
+          "id": "ax-17",
+          "question": "What is CanceledError and how does isCancel recognise it?",
+          "expected_files": ["lib/cancel/CanceledError.js", "lib/cancel/isCancel.js"],
+          "reference_answer": "CanceledError extends AxiosError with message 'canceled' by default, code ERR_CANCELED and name 'CanceledError', and sets __CANCEL__ = true. isCancel(value) returns !!(value && value.__CANCEL__). axios.Cancel is kept as an alias of CanceledError.",
+          "tags": ["identifier", "multi_file"]
+        },
+        {
+          "id": "ax-18",
+          "question": "What does AxiosError.from do when it wraps another error?",
+          "expected_files": ["lib/core/AxiosError.js"],
+          "reference_answer": "AxiosError.from(error, code, config, request, response, customProps) creates a new AxiosError with the error's message (for an AggregateError with an empty message, the messages of its errors joined with '; '), the given code or error.code, and config/request/response. It sets a non-enumerable cause to the original error, copies its name, appends the original stack after '\\nCaused by: ', copies status if not already set, and assigns customProps.",
+          "tags": ["identifier"]
+        },
+        {
+          "id": "ax-19",
+          "question": "How does AxiosError.toJSON redact sensitive values from the config?",
+          "expected_files": ["lib/core/AxiosError.js"],
+          "reference_answer": "If config.redact is a non-empty array, toJSON serializes the config with redactConfig, which walks it (through arrays and AxiosHeaders, skipping circular references) and replaces the value of every key that matches a redact entry, case-insensitively and at any depth, with '[REDACTED ****]'. Without redact it uses utils.toJSONObject(config). The result contains message, name, description, number, fileName, lineNumber, columnNumber, stack, config, code and status.",
+          "tags": ["identifier"]
+        },
+        {
+          "id": "ax-20",
+          "question": "Which error codes can an AxiosError have?",
+          "expected_files": ["lib/core/AxiosError.js"],
+          "reference_answer": "Static codes on AxiosError: ERR_BAD_OPTION_VALUE, ERR_BAD_OPTION, ECONNABORTED, ETIMEDOUT, ECONNREFUSED, ERR_NETWORK, ERR_FR_TOO_MANY_REDIRECTS, ERR_DEPRECATED, ERR_BAD_RESPONSE, ERR_BAD_REQUEST, ERR_CANCELED, ERR_NOT_SUPPORT, ERR_INVALID_URL and ERR_FORM_DATA_DEPTH_EXCEEDED.",
+          "tags": ["concept"]
+        },
+        {
+          "id": "ax-21",
+          "question": "How does AxiosHeaders handle header name casing and header values?",
+          "expected_files": ["lib/core/AxiosHeaders.js"],
+          "reference_answer": "Names are matched case-insensitively (trimmed and lowercased, then found with findKey), so setting a header reuses the existing key's spelling. Values are converted to strings and sanitized (control characters removed by sanitizeHeaderValue), arrays element by element, while false, null and undefined are kept. set(name, value, rewrite) does not overwrite an existing value when rewrite is false, or when the existing value is false unless rewrite is true; a raw header string is parsed with parseHeaders. normalize(format) merges keys that differ only in case and, with format true, capitalizes them (content-type becomes Content-Type). toJSON leaves out null and false values.",
+          "tags": ["identifier"]
+        },
+        {
+          "id": "ax-22",
+          "question": "Where do helper methods like setContentType and getAuthorization on AxiosHeaders come from?",
+          "expected_files": ["lib/core/AxiosHeaders.js"],
+          "reference_answer": "AxiosHeaders.accessor([...]) is called for Content-Type, Content-Length, Content-Encoding, Accept, Accept-Encoding, User-Agent and Authorization. For each, buildAccessors defines get<Name>, set<Name> and has<Name> methods on the prototype (e.g. getContentType, setContentType, hasAuthorization) that call get/set/has with that header name.",
+          "tags": ["identifier"]
+        },
+        {
+          "id": "ax-23",
+          "question": "How is the default axios object built, and how does axios.create make a new instance?",
+          "expected_files": ["lib/axios.js"],
+          "reference_answer": "createInstance(defaultConfig) creates an Axios context, binds Axios.prototype.request to it as the instance function, copies the prototype methods and the context's own properties (defaults, interceptors) onto that function, and adds create(instanceConfig), which calls createInstance(mergeConfig(defaultConfig, instanceConfig)). The default export is createInstance(defaults) with Axios, CanceledError, CancelToken, isCancel, VERSION, toFormData, AxiosError, Cancel, all, spread, isAxiosError, mergeConfig, AxiosHeaders, formToJSON, getAdapter and HttpStatusCode attached.",
+          "tags": ["concept"]
+        },
+        {
+          "id": "ax-24",
+          "question": "What do axios.all and axios.spread do?",
+          "expected_files": ["lib/axios.js", "lib/helpers/spread.js"],
+          "reference_answer": "axios.all(promises) is simply Promise.all(promises). axios.spread(callback) returns a function that takes an array and calls callback.apply(null, arr), so the results of axios.all can be received as separate arguments.",
+          "tags": ["identifier", "multi_file"]
+        },
+        {
+          "id": "ax-25",
+          "question": "When does axios send the XSRF token header?",
+          "expected_files": ["lib/helpers/resolveConfig.js", "lib/helpers/isURLSameOrigin.js", "lib/helpers/cookies.js"],
+          "reference_answer": "Only in a standard browser environment (resolveConfig, used by the xhr and fetch adapters). withXSRFToken may be a function, which is called with the config. The header is sent when withXSRFToken is exactly true, or when it is null/undefined and the request URL is same-origin (isURLSameOrigin compares protocol, host and port with the page origin). The value is read from the cookie named xsrfCookieName ('XSRF-TOKEN') and set on the header xsrfHeaderName ('X-XSRF-TOKEN'), if the cookie exists.",
+          "tags": ["concept", "multi_file"]
+        },
+        {
+          "id": "ax-26",
+          "question": "How is the auth option turned into an Authorization header in the browser adapters?",
+          "expected_files": ["lib/helpers/resolveConfig.js"],
+          "reference_answer": "resolveConfig sets Authorization to 'Basic ' + btoa(username + ':' + password). The password is UTF-8 encoded first; the username is UTF-8 encoded only when transitional.encodeBasicAuthUsername is true (otherwise its bytes are kept as before). If btoa throws, the error is rethrown as an AxiosError with code ERR_BAD_OPTION_VALUE. (The Node http adapter instead passes 'username:password' as the request's auth option.)",
+          "tags": ["identifier"]
+        },
+        {
+          "id": "ax-27",
+          "question": "Which compressed response encodings does the Node http adapter decompress?",
+          "expected_files": ["lib/adapters/http.js"],
+          "reference_answer": "When decompress is not false and the response has a content-encoding: gzip, x-gzip, compress and x-compress go through zlib.createUnzip; deflate goes through ZlibHeaderTransformStream then createUnzip; br uses createBrotliDecompress and zstd uses createZstdDecompress when Node supports them. The content-encoding header is removed after decoding, and for HEAD requests or 204 responses it is simply deleted. The Accept-Encoding sent is 'gzip, compress, deflate, br', with zstd added only when transitional.advertiseZstdAcceptEncoding is true.",
+          "tags": ["concept"]
+        },
+        {
+          "id": "ax-28",
+          "question": "How does the Node http adapter follow redirects, and what does maxRedirects change?",
+          "expected_files": ["lib/adapters/http.js"],
+          "reference_answer": "With maxRedirects 0 it uses Node's native http/https modules, so redirects are not followed. Otherwise it uses follow-redirects (httpFollow / httpsFollow), passing maxRedirects if set and the config's beforeRedirect hook; on each hop it re-applies the proxy, restores Basic auth only when the redirect stays on the same origin, and strips the configured sensitiveHeaders on cross-origin redirects. A custom transport is used as given. maxBodyLength -1 is passed as Infinity so follow-redirects does not apply its own 10 MB limit.",
+          "tags": ["identifier"]
+        },
+        {
+          "id": "ax-29",
+          "question": "How does the Node http adapter pick a proxy from environment variables and NO_PROXY?",
+          "expected_files": ["lib/adapters/http.js", "lib/helpers/proxyFromEnv.js", "lib/helpers/shouldBypassProxy.js"],
+          "reference_answer": "When config.proxy is not set (and not false), setProxy calls getProxyForUrl(location), which reads <protocol>_proxy or all_proxy (lowercase name first, then uppercase) unless no_proxy matches the host; a proxy without a scheme gets the request's scheme. shouldBypassProxy checks NO_PROXY again: '*' bypasses everything, and entries can be exact hosts, '.domain' or '*.domain' suffixes, host:port, CIDR ranges, with loopback names and addresses treated as equivalent. proxy: false disables proxying, and proxy credentials become a Basic Proxy-Authorization header.",
+          "tags": ["concept", "multi_file"]
+        },
+        {
+          "id": "ax-30",
+          "question": "How is maxContentLength enforced for responses in Node?",
+          "expected_files": ["lib/adapters/http.js"],
+          "reference_answer": "For a buffered response, the stream's data handler adds up chunk lengths and, once the total exceeds maxContentLength (when it is greater than -1), destroys the stream and rejects with AxiosError 'maxContentLength size of <n> exceeded' and code ERR_BAD_RESPONSE. data: URLs are checked before decoding using an estimate of the decoded size, and streamed responses are limited too. The request side has the same check for maxBodyLength ('Request body larger than maxBodyLength limit').",
+          "tags": ["identifier"]
+        },
+        {
+          "id": "ax-31",
+          "question": "What errors does the XMLHttpRequest adapter raise for timeouts, aborts and network failures?",
+          "expected_files": ["lib/adapters/xhr.js"],
+          "reference_answer": "request.timeout is set from config.timeout. ontimeout rejects with 'timeout of <n>ms exceeded' (or config.timeoutErrorMessage) and code ETIMEDOUT when transitional.clarifyTimeoutError is true, otherwise ECONNABORTED. onabort rejects with 'Request aborted' and ECONNABORTED (also used when a request ends with status 0 outside file: URLs). onerror rejects with 'Network Error' (or the event's message) and code ERR_NETWORK, attaching the event.",
+          "tags": ["concept"]
+        },
+        {
+          "id": "ax-32",
+          "question": "How does composeSignals combine the abort signal, the cancel token and the timeout?",
+          "expected_files": ["lib/helpers/composeSignals.js", "lib/adapters/fetch.js"],
+          "reference_answer": "The fetch adapter calls composeSignals([signal, cancelToken && cancelToken.toAbortSignal()], timeout). It returns undefined when there are no signals and no timeout; otherwise it creates an AbortController. The first abort from any signal, or the timeout timer (an AxiosError 'timeout of <n>ms exceeded' with code ETIMEDOUT), aborts the controller with that AxiosError or a CanceledError, clears the timer and removes all listeners. The returned signal has an unsubscribe() for cleanup.",
+          "tags": ["identifier", "multi_file"]
+        },
+        {
+          "id": "ax-33",
+          "question": "How are upload and download progress events computed, including rate and estimated time?",
+          "expected_files": ["lib/helpers/progressEventReducer.js", "lib/helpers/speedometer.js", "lib/helpers/throttle.js"],
+          "reference_answer": "progressEventReducer wraps the listener in throttle (3 calls per second by default, keeping the last pending call). For each event it clamps loaded to total, computes bytes since the last notification, gets the rate in bytes per second from speedometer(50 samples, 250 ms minimum), and passes loaded, total, progress (loaded / total), bytes, rate, estimated ((total - loaded) / rate), the event, lengthComputable and upload or download: true.",
+          "tags": ["concept", "multi_file"]
+        },
+        {
+          "id": "ax-34",
+          "question": "What is HttpStatusCode in axios?",
+          "expected_files": ["lib/helpers/HttpStatusCode.js"],
+          "reference_answer": "An object mapping status names to numbers (Continue: 100, Ok: 200, NotFound: 404, ... up to non-standard ones like 524 TimeoutOccurred and 526 InvalidSslCertificate), with a reverse mapping from each number back to its name added at load time. It is exported as axios.HttpStatusCode.",
+          "tags": ["identifier"]
+        },
+        {
+          "id": "ax-35",
+          "question": "How does formDataToJSON turn FormData into a plain object?",
+          "expected_files": ["lib/helpers/formDataToJSON.js"],
+          "reference_answer": "For each FormData entry, parsePropPath splits a name like foo[x][y] or foo.x into path tokens ('[]' becomes an empty token for appending to an array), and buildPath creates the nested arrays and objects. A repeated key becomes an array, '__proto__' is ignored, and arrays that end up with non-index keys are turned into objects. Paths deeper than 100 levels throw ERR_FORM_DATA_DEPTH_EXCEEDED. It is exposed as axios.formToJSON, which also accepts an HTML form.",
+          "tags": ["identifier"]
+        },
+        {
+          "id": "ax-36",
+          "question": "How does validator.assertOptions check config options such as transitional?",
+          "expected_files": ["lib/helpers/validator.js", "lib/core/Axios.js"],
+          "reference_answer": "assertOptions(options, schema, allowUnknown) throws ERR_BAD_OPTION_VALUE if options is not an object or a validator rejects a value ('option X must be a boolean'), and ERR_BAD_OPTION ('Unknown option X') for keys not in the schema unless allowUnknown is true. validators.boolean/function/... check typeof; validators.transitional throws ERR_DEPRECATED for removed options and warns once for deprecated ones; validators.spelling warns about misspellings like baseUrl for baseURL. Axios._request uses it for transitional (unknown keys not allowed), for paramsSerializer (a function is first wrapped as { serialize }) and for the spelling checks.",
+          "tags": ["identifier", "multi_file"]
+        }
+      ]
+    }
+  ]
+}

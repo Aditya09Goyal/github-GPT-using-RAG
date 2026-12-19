@@ -21,7 +21,7 @@
 <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript"/>
 <img src="https://img.shields.io/badge/Tailwind-3-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind"/>
 <img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"/>
-<img src="https://img.shields.io/badge/tests-252-1D9E75?style=flat-square&logo=pytest&logoColor=white" alt="252 tests"/>
+<img src="https://img.shields.io/badge/tests-266-1D9E75?style=flat-square&logo=pytest&logoColor=white" alt="266 tests"/>
 
 <br/><br/>
 
@@ -49,8 +49,8 @@
 <td align="center"><img src="https://img.shields.io/badge/₹0-monthly_cost-D85A30?style=for-the-badge" alt="zero cost"/></td>
 </tr>
 <tr>
-<td align="center"><img src="https://img.shields.io/badge/252-automated_tests-1D9E75?style=for-the-badge" alt="252 tests"/></td>
-<td align="center"><img src="https://img.shields.io/badge/134-eval_questions_·_4_repos-1D9E75?style=for-the-badge" alt="134 eval questions on 4 repos"/></td>
+<td align="center"><img src="https://img.shields.io/badge/266-automated_tests-1D9E75?style=for-the-badge" alt="266 tests"/></td>
+<td align="center"><img src="https://img.shields.io/badge/170-eval_questions_·_5_repos-1D9E75?style=for-the-badge" alt="170 eval questions on 5 repos, 36 held out"/></td>
 <td align="center"><img src="https://img.shields.io/badge/5%2F5-identifier_queries_rank_1-1D9E75?style=for-the-badge" alt="5 of 5 identifier queries rank 1"/></td>
 </tr>
 </table>
@@ -356,7 +356,8 @@ Each decision below is written as **context → decision → trade-off**. Click 
 - **Context:** on Express, the right file was ranked first for only **32 %** of questions. Per-question results showed why: `test/res.status.js` repeats `res.status` far more often than `lib/response.js`, which implements it, and `History.md` mentions every API. Keyword search rewards that repetition.
 - **Decision:** in the hybrid SQL, the fused score of test files (`test/`, `tests/`, `__tests__/`, `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.go`) and changelogs (`History.md`, `CHANGELOG`, `NEWS` …) is multiplied by **0.5** (`TEST_FILE_WEIGHT`, `CHANGELOG_WEIGHT`), and the reranker applies the same weight to its probability. A question that mentions tests, specs, versions or changes keeps them at full weight.
 - **Effect** (hybrid, no reranker): Express Hit@1 **32.4 % → 67.6 %**, Hit@5 **76.5 % → 97.1 %**, MRR **0.48 → 0.80**; requests Hit@1 **58.3 % → 80.6 %**; Flask **75.0 % → 80.6 %**; nothing got worse. No expected answer in the 134 questions is a test or changelog file.
-- **Trade-off:** the weight was picked on this eval set (0.5 and 0.7 were tried; 0.5 was equal or better everywhere), so it may be a little optimistic; a question about a test that doesn't say "test" now finds it lower.
+- **Trade-off:** the weight was picked on this eval set (0.5 and 0.7 were tried; 0.5 was equal or better everywhere), so these numbers are optimistic; a question about a test that doesn't say "test" now finds it lower.
+- **Checked on held-out data** (decision 20): on axios, written after the weight was frozen, switching the weight off drops Hit@8 from **50.0 % to 41.7 %** and file recall from 41.7 % to 36.6 %. The gain carries over to a repo it was never tuned on, and only 1 of the 234 chunks retrieved there was a test file.
 </details>
 
 <details>
@@ -372,6 +373,15 @@ Each decision below is written as **context → decision → trade-off**. Click 
 
 - **Keep-alive:** `.github/workflows/keep-alive.yml` pings `/health` every 5 minutes from 02:00 to 19:59 UTC. `/health` never touches the database, so Neon still suspends when idle. About 18 h a day ≈ 560 of Render's 750 free hours a month; the job never fails (a sleeping backend is only a warning), so it sends no e-mails.
 - **API docs:** `/docs`, `/redoc` and `/openapi.json` are on only when `BACKEND_URL` is on localhost (`API_DOCS=true/false` forces it), so production doesn't hand out a map of every endpoint.
+</details>
+
+<details>
+<summary><b>20 · A held-out eval set</b> — the honest number</summary>
+
+- **Context:** every setting (RRF, k, routing, the 0.5 weight, the reranker) was chosen by looking at results on `eval/questions.json`, so those scores are partly fitted to it.
+- **Decision:** `eval/heldout.json` holds **36** questions about [axios](https://github.com/axios/axios) v1.22.0 (JavaScript, a large `tests/` folder, a 2,000-line changelog, docs in four languages), written **after** the settings were frozen at commit `7e81054` and run once. It is only for reporting: a setting changed because of it would make it tuning data, and a new held-out set would be needed. A test checks it never shares a repo or question id with the tuning set.
+- **Result:** Hit@1 **16.7 %**, Hit@8 **50.0 %** (hybrid, as on the live site), far below the tuned repos. The per-question results show why: **29 of the 36 top-ranked chunks are prose** (the English docs, `README.md`, pre-release notes, the migration guide and threat model) and only 6 are source, which explain each feature in plain words that match the question better than the code. Test files are no longer the problem.
+- **Trade-off:** the docs often describe the right behaviour, but the metric only counts the source file, so retrieval understates answer quality on documentation-heavy repos. The LLM-judged answers (below) measure that directly. Weighting docs down would likely help, but it has to be shown on a *new* held-out repo, not this one.
 </details>
 
 ### Trade-offs at a glance
@@ -466,7 +476,7 @@ pie showData
 
 ```bash
 cd backend-v2
-python -m pytest -q tests                                     # 182 tests, no network or DB
+python -m pytest -q tests                                     # 196 tests, no network or DB
 TEST_DATABASE_URL=postgresql://... python -m pytest -q tests  # + 24 Postgres/pgvector integration tests (throwaway DB!)
 
 cd ../frontend
@@ -490,11 +500,25 @@ Covered: line-range mapping, citations, the keyword-query builder, hybrid search
 
 *Retrieval only, measured locally on the same indexes (arctic-embed-xs + tree-sitter chunks), with test files and changelogs weighted ×0.5 (decision 17). Before that weighting, hybrid search scored Hit@1 58.3 % on requests, 32.4 % on express and 75.0 % on flask. The live site runs without the reranker (decision 15).*
 
+**Held-out set** — these repos shaped the settings, so the numbers above are optimistic. `eval/heldout.json` has **36** questions about [axios](https://github.com/axios/axios) v1.22.0, written after every setting was frozen and run once, with nothing changed afterwards (decision 20):
+
+| axios, held out (k = 8) | Hit@1 | Hit@5 | Hit@8 | MRR | File recall |
+| :-- | --: | --: | --: | --: | --: |
+| hybrid (live site) | 16.7 % | 44.4 % | 50.0 % | 0.28 | 41.7 % |
+| hybrid + reranker | 19.4 % | 47.2 % | 55.6 % | 0.30 | 49.1 % |
+| hybrid, test/changelog weight off | 13.9 % | 41.7 % | 41.7 % | 0.24 | 36.6 % |
+
+*Much lower than on the tuned repos: on axios the docs and `README.md` take the top places (29 of 36 rank-1 chunks are prose, 6 are source). The test-file weighting still helps (+8.3 points Hit@8), and the reranker adds a little.*
+
 ```bash
 python scripts/eval.py --index --retrieval-only              # index missing repos, then score (no LLM calls)
 python scripts/eval.py --retrieval-only --no-rerank          # A/B the reranker
-python scripts/eval.py --mode hybrid --limit 10 --sleep 2    # + answers judged by an LLM
+python scripts/eval.py --questions eval/heldout.json --index --retrieval-only --no-rerank   # held-out set
+python scripts/eval.py --sample 8 --judge-model <another model>          # + answers judged by an LLM
+python scripts/eval.py --sample 8 --judge-model <another model> --resume <run id>   # after a daily limit
 ```
+
+For judged runs, every answer comes from `LLM_MODEL`: the app's 429 fallback to another model is off, so a run never mixes two models. A per-minute rate limit is waited out. A daily limit stops the run cleanly, and `--resume` continues it later without asking any question twice. `--sample N` picks N questions spread evenly over each set, the same ones every time. Judging with a different model than the one answering avoids a model grading its own answers, and on Groq it uses a separate daily token budget.
 
 ---
 
@@ -644,9 +668,10 @@ github-GPT-using-RAG/
 │   │       ├── chats.py           # saved chat history (one JSON row per user + repo)
 │   │       ├── users.py           # token versions (sign-out everywhere)
 │   │       └── user_repos.py      # per-user repo list + indexed commit / ref
-│   ├── eval/questions.json        # 134 evaluation questions on 4 repos
+│   ├── eval/questions.json        # 134 evaluation questions on 4 repos (used for tuning)
+│   ├── eval/heldout.json          # 36 held-out questions on axios (report only, never tuned on)
 │   ├── scripts/                   # eval.py (Hit@k, MRR, recall, faithfulness), download_models.py
-│   ├── tests/                     # 206 pytest tests (24 need Postgres)
+│   ├── tests/                     # 220 pytest tests (24 need Postgres)
 │   └── Dockerfile
 └── frontend/
     ├── vercel.json                # /api/* → backend (same-origin cookie)
@@ -664,11 +689,11 @@ github-GPT-using-RAG/
 ## 🚧 Known limitations
 
 - Public repositories only (any branch, tag or commit).
-- The reranker is off on the single 512 MB service (it only fits with a separate worker). With the test-file weighting it adds only ~1 point of Hit@1 and loses some recall.
+- The reranker is off on the single 512 MB service (it only fits with a separate worker). With the test-file weighting it adds ~1 point of Hit@1 on the tuned repos, and on the held-out set +2.8 points Hit@1 and +7.4 points file recall.
 - Rate limits are counted per process (`memory://`); several API instances need `RATE_LIMIT_STORAGE_URI=redis://…`.
 - A separate worker polls the queue every 5 s, which keeps a Neon database awake; the in-API worker only checks every 10 minutes when idle.
 - Citations rely on the model emitting `[n]` markers (gpt-oss's own `【1†L5-L9】` style is converted to `[1]`); the 0.8 relevance cut-off isn't tuned on the eval set yet.
-- The test-file / changelog weight (0.5) was chosen on the eval set, so those numbers may be slightly optimistic.
+- Settings were tuned on `eval/questions.json`, so its numbers are optimistic. On the held-out axios set retrieval finds the source file in the top 8 for only half the questions: docs and the README outrank the code on documentation-heavy repos (decision 20).
 - The keep-alive covers 18 h a day; at night the first visit still waits for a cold start. GitHub pauses scheduled workflows after 60 days without a commit.
 - The embedding model is general-purpose, not code-trained (code models don't fit in 512 MB).
 - Prompt injection is mitigated (fenced untrusted content, no images, GitHub-only links), not impossible — the pipeline is read-only with no tools, which limits the impact.
@@ -684,6 +709,8 @@ github-GPT-using-RAG/
 - [x] **Branch / tag / commit selection**
 - [x] **Chat history on the server** — follows the user to any device
 - [x] **Frontend tests** (Vitest) and a free keep-alive for the backend
+- [x] **Held-out eval set** — written after tuning, run once (decision 20)
+- [ ] **Docs vs code weighting** for documentation-heavy repos, validated on a new held-out repo
 - [ ] **Code-specific embeddings** once a small enough model exists, compared on the eval set
 - [ ] **GitHub webhooks** — re-index on push
 - [ ] **Agent mode** — LLM tools to open files, grep and list directories

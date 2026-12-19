@@ -27,6 +27,14 @@ Run from backend-v2 (venv active, .env filled in):
   python scripts/eval.py --mode vector --label before      # baseline
   python scripts/eval.py --mode hybrid --label after
   python scripts/eval.py --repo aditya09goyal-github-gpt-using-rag --limit 5 --sleep 2
+  python scripts/eval.py --questions eval/heldout.json --index --retrieval-only    # the held-out set (report only)
+  python scripts/eval.py --sample 8 --judge-model <other model>   # answers + judge on 8 questions per repo
+  python scripts/eval.py --sample 8 --judge-model <other model> --resume 20261220-101500   # after a daily limit
+
+Answers always come from LLM_MODEL (the app's 429 fallback is switched off unless --allow-fallback), so a
+run never mixes two models. A per-minute rate limit is waited out; a daily one stops the run cleanly, and
+--resume RUN_ID continues it later with the same arguments. Judging with a different model than LLM_MODEL
+avoids a model grading its own answers, and on Groq it uses a separate daily token budget.
 """
 from __future__ import annotations
 
@@ -243,18 +251,80 @@ def make_judge(model: str, effort: str | None):
     return judge
 
 
-def with_retries(fn: Callable[[], T], what: str, attempts: int = 4) -> T:
-    """Groq's free tier rate-limits quickly; back off 2s, 4s, 8s before giving up."""
+class RateLimitStop(Exception):
+    """The provider's limit won't reset soon (daily quota, or a wait over MAX_RATE_LIMIT_WAIT): stop the run."""
+
+
+MAX_RATE_LIMIT_WAIT = 180.0  # seconds; a longer "try again in ..." means a daily limit — stop and resume later
+
+
+def _is_rate_limit(text: str) -> bool:
+    return "429" in text or "rate limit" in text.lower() or "rate_limit" in text.lower()
+
+
+def rate_limit_wait(text: str) -> float | None:
+    """Seconds from Groq's 'Please try again in 1h2m3.5s' / '7.5s' / '330ms' (None if not stated)."""
+    m = re.search(r"try again in\s+((?:\d+(?:\.\d+)?(?:ms|h|m|s))+)", text, flags=re.IGNORECASE)
+    if not m:
+        return None
+    unit_seconds = {"ms": 0.001, "h": 3600, "m": 60, "s": 1}
+    return round(
+        sum(float(n) * unit_seconds[u.lower()] for n, u in re.findall(r"(\d+(?:\.\d+)?)(ms|h|m|s)", m.group(1), flags=re.I)),
+        3,
+    )
+
+
+def with_retries(fn: Callable[[], T], what: str, attempts: int = 6, sleep: Callable[[float], None] = time.sleep) -> T:
+    """
+    Retries provider errors. A rate limit waits as long as the provider asks (Groq's per-minute token
+    limit is hit often on the free tier); a daily limit, or a wait over MAX_RATE_LIMIT_WAIT, raises
+    RateLimitStop so the run ends cleanly and can be resumed with --resume. Other errors back off 2s, 4s, 8s ...
+    """
     for i in range(attempts):
         try:
             return fn()
         except Exception as e:  # noqa: BLE001 — any provider error is retried the same way
+            text = str(e)
+            wait: float = 2 ** (i + 1)
+            if _is_rate_limit(text):
+                asked = rate_limit_wait(text)
+                daily = re.search(r"per day|\bTPD\b|\bRPD\b", text) is not None
+                if daily or (asked is not None and asked > MAX_RATE_LIMIT_WAIT):
+                    raise RateLimitStop(f"{what}: {text[:300]}") from e
+                wait = (asked if asked is not None else wait) + 1
             if i == attempts - 1:
                 raise
-            wait = 2 ** (i + 1)
-            print(f"    ! {what} failed ({str(e)[:120]}) — retrying in {wait}s", file=sys.stderr)
-            time.sleep(wait)
+            print(f"    ! {what} failed ({text[:120]}) — retrying in {wait:.0f}s", file=sys.stderr)
+            sleep(wait)
     raise AssertionError("unreachable")
+
+
+def sample_questions(questions: list[T], n: int) -> list[T]:
+    """n questions spread evenly over the set (deterministic, so --resume picks the same ones)."""
+    if n <= 0 or n >= len(questions):
+        return list(questions)
+    return [questions[i * len(questions) // n] for i in range(n)]
+
+
+_FLOAT_FIELDS = ("hit_at_1", "hit_at_5", "hit_at_k", "reciprocal_rank", "file_recall", "faithfulness", "retrieve_ms", "answer_ms")
+_INT_FIELDS = ("first_hit_rank", "judge_score", "judge_correct", "chunks_with_lines")
+
+
+def load_done_rows(path: Path) -> list[dict]:
+    """Rows of an earlier (interrupted) run that finished without error, with numbers parsed back."""
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8", newline="") as f:
+        rows = [r for r in csv.DictReader(f) if not r.get("error")]
+    for r in rows:
+        for key in _FLOAT_FIELDS:
+            r[key] = float(r[key]) if r.get(key) not in (None, "") else None
+        for key in _INT_FIELDS:
+            r[key] = int(float(r[key])) if r.get(key) not in (None, "") else ""
+        for key in ("faithfulness", "retrieve_ms", "answer_ms"):
+            if r[key] is None:
+                r[key] = "" if key == "faithfulness" else None
+    return rows
 
 
 # ---------------------------------------------------------------- run
@@ -313,20 +383,38 @@ def excluding(files: Sequence[str]) -> Iterator[None]:
         rag_chain.retrieve_relevant_chunks = original
 
 
-def evaluate_repo(repo: RepoSet, mode: str, args, judge, run_id: str, timestamp: str) -> list[dict]:
+def evaluate_repo(
+    repo: RepoSet, mode: str, args, judge, run_id: str, timestamp: str, done: list[dict] | None = None
+) -> tuple[list[dict], bool]:
+    """Returns (rows, stopped): stopped = a rate limit ended the run early (rows hold what finished)."""
     if repo.exclude_files:
         print(f"  (not counted as results: {', '.join(repo.exclude_files)})")
     with excluding(repo.exclude_files):
-        return _evaluate_repo(repo, mode, args, judge, run_id, timestamp)
+        return _evaluate_repo(repo, mode, args, judge, run_id, timestamp, done or [])
 
 
-def _evaluate_repo(repo: RepoSet, mode: str, args, judge, run_id: str, timestamp: str) -> list[dict]:
+def selected_questions(repo: RepoSet, args) -> list[Question]:
+    if getattr(args, "sample", 0):
+        return sample_questions(repo.questions, args.sample)
+    return repo.questions[: args.limit] if args.limit else repo.questions
+
+
+def _evaluate_repo(
+    repo: RepoSet, mode: str, args, judge, run_id: str, timestamp: str, done: list[dict]
+) -> tuple[list[dict], bool]:
     from app.services.rag_chain import generate_answer, prepare_context
     from app.services.overview import OVERVIEW_SOURCE
 
+    questions = selected_questions(repo, args)
+    wanted = {q.id for q in questions}
+    finished = {r["question_id"]: r for r in done if r["question_id"] in wanted}
+    if finished:
+        print(f"  (resuming: {len(finished)} of {len(questions)} questions already done)")
     rows = []
-    questions = repo.questions[: args.limit] if args.limit else repo.questions
     for n, q in enumerate(questions, start=1):
+        if q.id in finished:
+            rows.append(finished[q.id])
+            continue
         row = {
             "run_id": run_id, "timestamp": timestamp, "label": args.label, "mode": mode, "k": args.k,
             "collection": repo.collection_name, "question_id": q.id, "tags": ";".join(q.tags),
@@ -370,6 +458,9 @@ def _evaluate_repo(repo: RepoSet, mode: str, args, judge, run_id: str, timestamp
                     row["judge_correct"] = "" if score is None else int(score >= CORRECT_THRESHOLD)
                     row["faithfulness"] = "" if faithful is None else faithful
                     row["judge_reason"] = reason
+        except RateLimitStop as e:
+            print(f"\n  ! rate limit that won't reset soon — stopping ({str(e)[:200]})", file=sys.stderr)
+            return rows, True  # this question is left out, so --resume asks it again
         except Exception as e:  # noqa: BLE001 — record and keep going, one bad question shouldn't kill the run
             row["error"] = f"{type(e).__name__}: {e}"[:500]
 
@@ -380,7 +471,7 @@ def _evaluate_repo(repo: RepoSet, mode: str, args, judge, run_id: str, timestamp
         rows.append(row)
         if args.sleep:
             time.sleep(args.sleep)
-    return rows
+    return rows, False
 
 
 def summarize(rows: list[dict], base: dict) -> dict:
@@ -507,7 +598,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--mode", choices=["hybrid", "vector", "both"], default=settings.search_mode)
     p.add_argument("--k", type=int, default=settings.retriever_top_k, help="top-k chunks retrieved and scored (default: RETRIEVER_TOP_K)")
     p.add_argument("--repo", action="append", help="only this collection_name (repeatable)")
-    p.add_argument("--limit", type=int, default=0, help="only the first N questions per repo")
+    pick = p.add_mutually_exclusive_group()
+    pick.add_argument("--limit", type=int, default=0, help="only the first N questions per repo")
+    pick.add_argument("--sample", type=int, default=0, help="N questions per repo, spread evenly over the set (deterministic)")
+    p.add_argument("--resume", metavar="RUN_ID", help="continue a run that a rate limit stopped (same other arguments)")
+    p.add_argument(
+        "--allow-fallback", action="store_true",
+        help="let a 429 switch the answer to the fallback models, as the app does (off: every answer is from LLM_MODEL)",
+    )  # fmt: skip
     p.add_argument("--label", default="", help="free text saved with the run, e.g. 'before hybrid'")
     p.add_argument("--retrieval-only", action="store_true", help="skip answer generation and judging (fast, no LLM calls)")
     p.add_argument("--no-rerank", action="store_true", help="skip the cross-encoder (to measure what it adds)")
@@ -522,10 +620,30 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
+
+    from app.services import rag_chain
+
+    changed = ("reranker_enabled", "llm_fallback_models", "fallback_llm_model")
+    saved = {key: getattr(settings, key) for key in changed}
     # The eval runs on your machine, not the 512 MB server: measure WITH the reranker unless told not to
     # (on the server it is auto-off while indexing shares the process — see settings.reranker_enabled).
     settings.reranker_enabled = not args.no_rerank
+    if not args.allow_fallback:
+        # The app falls back to another model on a 429; in an eval that would mix two models' answers
+        # under one label. Pin LLM_MODEL, and let with_retries wait out the rate limit instead.
+        settings.llm_fallback_models = ""
+        settings.fallback_llm_model = None
+    rag_chain._llm = None  # rebuilt from the settings above on first use
+    try:
+        return _run(args)
+    finally:  # leave the process as it was (matters when main() is called from tests)
+        for key, value in saved.items():
+            setattr(settings, key, value)
+        rag_chain._llm = None
 
+
+def _run(args) -> int:
+    from app.core.config import settings
     from app.services import reranker
     from app.services.vectorstore import collection_exists
 
@@ -540,28 +658,40 @@ def main(argv: list[str] | None = None) -> int:
     judge = None if args.retrieval_only or args.no_judge else make_judge(args.judge_model, args.judge_effort)
 
     now = datetime.now(timezone.utc)
-    run_id = now.strftime("%Y%m%d-%H%M%S")
+    if args.resume and not re.fullmatch(r"\d{8}-\d{6}", args.resume):
+        print(f"--resume expects a run id like 20261220-101500, got {args.resume!r}", file=sys.stderr)
+        return 2
+    run_id = args.resume or now.strftime("%Y%m%d-%H%M%S")
     timestamp = now.isoformat(timespec="seconds")
     summary_path = args.out_dir / "summary.csv"
     print(f"Eval run {run_id}  modes={','.join(modes)}  k={args.k}  judge={'off' if not judge else args.judge_model}")
 
     any_ran = False
+    stopped = False
     for repo in repo_sets:
+        if stopped:
+            break
         if not collection_exists(repo.collection_name):
             if not (args.index and index_missing(repo)):
                 print(f"\n! '{repo.collection_name}' isn't indexed — run with --index, or add {repo.repo_url} in the app. Skipping.", file=sys.stderr)
                 continue
         print(f"\n{repo.repo_url}  ({repo.collection_name})")
         for mode in modes:
-            rows = evaluate_repo(repo, mode, args, judge, run_id, timestamp)
+            csv_path = args.out_dir / f"{run_id}_{repo.collection_name}_{mode}.csv"
+            done = load_done_rows(csv_path) if args.resume else []
+            rows, stopped = evaluate_repo(repo, mode, args, judge, run_id, timestamp, done)
             any_ran = True
-            write_csv(args.out_dir / f"{run_id}_{repo.collection_name}_{mode}.csv", CSV_FIELDS, rows)
+            write_csv(csv_path, CSV_FIELDS, rows)
+            if stopped:
+                print(f"    partial: {len(rows)} of {len(selected_questions(repo, args))} questions done", file=sys.stderr)
 
             base = {
-                "run_id": run_id, "timestamp": timestamp, "label": args.label, "mode": mode, "k": args.k,
+                "run_id": run_id, "timestamp": timestamp, "mode": mode, "k": args.k,
+                "label": args.label + (" (partial)" if stopped else ""),
                 "reranker": settings.reranker_model if reranker.enabled() else "",
                 "collection": repo.collection_name, "judge_model": args.judge_model if judge else "",
-                "answer_model": "" if args.retrieval_only else settings.llm_model,
+                "answer_model": "" if args.retrieval_only
+                else settings.llm_model + (" + fallbacks" if args.allow_fallback else ""),
             }  # fmt: skip
             summary = summarize(rows, base)
             prev = previous_summary(summary_path, repo.collection_name, mode, run_id)
@@ -572,9 +702,18 @@ def main(argv: list[str] | None = None) -> int:
             missing_lines = sum(1 for r in rows if not r["error"] and r.get("chunks_with_lines") == 0)
             if missing_lines:
                 print(f"    note: {missing_lines} questions retrieved chunks without line numbers — re-index the repo to get them.")
+            if stopped:
+                break
 
     if any_ran:
         print(f"\nPer-question results: {args.out_dir}/{run_id}_*.csv\nRun summaries:        {summary_path}")
+    if stopped:
+        print(
+            f"\nStopped early by a rate limit. When it resets, run the same command with --resume {run_id}"
+            " (finished questions are kept; a resumed run appends a new, more complete summary row).",
+            file=sys.stderr,
+        )
+        return 3
     return 0 if any_ran else 1
 
 
