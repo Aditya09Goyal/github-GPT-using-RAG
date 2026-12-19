@@ -36,6 +36,10 @@ const LANG_COLORS: Record<string, string> = {
 
 const STEPS = ["Download", "Chunk", "Embed", "Done"];
 
+// Same rule as the backend: a branch, tag or full commit SHA (never starting with "-")
+const REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/+-]{0,99}$/;
+const validRef = (r: string) => !r || (REF_PATTERN.test(r) && !r.includes("..") && !/(\.lock|\/|\.)$/.test(r));
+
 // which step the backend's stage text belongs to
 function stepOf(job: IndexJob | null): number {
   if (!job) return 0;
@@ -54,6 +58,7 @@ interface Props {
 
 export default function IndexPanel({ user, onIndexed, onAuthExpired, autoFocus }: Props) {
   const [url, setUrl] = useState("");
+  const [ref, setRef] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [secs, setSecs] = useState(0);
@@ -64,6 +69,8 @@ export default function IndexPanel({ user, onIndexed, onAuthExpired, autoFocus }
 
   const parsed = parseGithubUrl(url);
   const name = parsed ? collectionFromRepo(parsed.owner, parsed.repo) : "";
+  const refValue = ref.trim();
+  const refOk = validRef(refValue);
 
   useEffect(() => {
     if (!busy) return;
@@ -98,15 +105,16 @@ export default function IndexPanel({ user, onIndexed, onAuthExpired, autoFocus }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!parsed || busy) return;
+    if (!parsed || busy || !refOk) return;
     setBusy(true);
     setError("");
     setJob(null);
-    const base: Repo = { name, url: `https://github.com/${parsed.owner}/${parsed.repo}`, owner: parsed.owner, repo: parsed.repo, indexedAt: Date.now() };
+    const base: Repo = { name, url: `https://github.com/${parsed.owner}/${parsed.repo}`, owner: parsed.owner, repo: parsed.repo, indexedAt: Date.now(), ref: refValue || undefined };
     try {
-      const r = await indexRepo({ repo_url: base.url, collection_name: name }, setJob);
+      const r = await indexRepo({ repo_url: base.url, ref: refValue || null, collection_name: name }, setJob);
       onIndexed({ ...base, name: r.collection_name, sha: r.commit_sha || undefined, files: r.files || undefined, chunks: r.chunks || undefined });
       setUrl("");
+      setRef("");
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onAuthExpired(); // token missing / expired → back to the sign-in screen
@@ -144,7 +152,19 @@ export default function IndexPanel({ user, onIndexed, onAuthExpired, autoFocus }
           aria-label="GitHub repository URL"
           className="min-w-0 flex-1 bg-transparent py-1.5 font-mono text-sm outline-none placeholder:text-muted/70"
         />
-        <button type="submit" disabled={!parsed || busy} className="btn-primary group/btn shrink-0 px-4 py-2 text-sm">
+        <input
+          value={ref}
+          onChange={(e) => {
+            setRef(e.target.value);
+            setError("");
+          }}
+          disabled={busy}
+          placeholder="branch / tag"
+          aria-label="Branch, tag or full commit SHA (optional)"
+          title="Optional: a branch, tag or full 40-character commit SHA. Empty = the default branch."
+          className={`w-28 shrink-0 rounded-lg border bg-transparent px-2 py-1 font-mono text-xs outline-none placeholder:text-muted/70 ${refOk ? "border-line" : "border-bad/60"}`}
+        />
+        <button type="submit" disabled={!parsed || busy || !refOk} className="btn-primary group/btn shrink-0 px-4 py-2 text-sm">
           {busy ? <Loader2 size={14} className="animate-spin" /> : null}
           {busy ? "Indexing" : "Index"}
           {!busy && <ArrowRight size={14} className="transition-transform group-hover/btn:translate-x-0.5" />}
@@ -192,9 +212,12 @@ export default function IndexPanel({ user, onIndexed, onAuthExpired, autoFocus }
           <span className="text-bad animate-fadeIn">{error}</span>
         ) : url && !parsed ? (
           <span className="text-warn">Paste a link like https://github.com/owner/repo</span>
+        ) : !refOk ? (
+          <span className="text-warn">That isn't a valid branch, tag or commit name.</span>
         ) : parsed ? (
           <span className="text-muted animate-fadeIn">
             Ready to index <span className="font-mono text-text">{parsed.owner}/{parsed.repo}</span>
+            {refValue ? <span className="font-mono text-text"> @ {refValue}</span> : null}
           </span>
         ) : null}
       </div>

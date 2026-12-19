@@ -13,11 +13,16 @@ WORKDIR /app
 COPY pyproject.toml .
 RUN pip install --no-cache-dir uv && uv pip install --system --no-cache -r pyproject.toml
 
-# 2) download the embedding model at build time, so startup is fast
-RUN python -c "from fastembed import TextEmbedding; TextEmbedding('sentence-transformers/all-MiniLM-L6-v2', cache_dir='/app/.cache/fastembed')"
+# 2) download the embedding model + reranker at build time, so startup is fast
+#    (only these two small files are copied first, so code changes don't re-download the models)
+COPY app/core/model_defaults.py app/core/model_defaults.py
+COPY scripts/download_models.py scripts/download_models.py
+RUN python scripts/download_models.py /app/.cache/fastembed
 
 # 3) copy the app code
 COPY app ./app
 
-# Render gives the port in $PORT
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# Render gives the port in $PORT. --proxy-headers: the client IP comes from X-Forwarded-For
+# (Render's / Vercel's proxy), so per-IP rate limits see real clients.
+# To run the indexing worker as its own service instead, use the command:  python -m app.worker
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'"]

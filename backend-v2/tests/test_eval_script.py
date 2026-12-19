@@ -45,7 +45,7 @@ def test_bundled_questions_file_is_valid():
     sets = ev.load_questions(ev.DEFAULT_QUESTIONS)
     assert sets
     for s in sets:
-        assert 20 <= len(s.questions) <= 30
+        assert 20 <= len(s.questions) <= 60
         for q in s.questions:
             assert q.question.strip() and q.reference_answer.strip()
             assert all(not f.startswith("/") for f in q.expected_files)
@@ -90,7 +90,7 @@ def test_end_to_end_run_writes_csvs(tmp_path, monkeypatch):
 
     monkeypatch.setattr(rag_chain, "get_overview", lambda name: None)
     monkeypatch.setattr(rag_chain, "generate_answer", lambda q, docs, h: f"answer from {docs[0].metadata['source']}")
-    monkeypatch.setattr(ev, "make_judge", lambda model, effort: (lambda q, a: (5 if "useAuth" in a else 2, "stub")))
+    monkeypatch.setattr(ev, "make_judge", lambda model, effort: (lambda q, a, ctx="": (5 if "useAuth" in a else 2, "stub", 1.0)))
 
     questions = {"repos": [{"repo_url": "https://github.com/x/y", "collection_name": "evalrepo", "questions": [
         {"id": "q1", "question": "Where is useAuth defined?", "expected_files": ["src/hooks/useAuth.ts"], "reference_answer": "r"},

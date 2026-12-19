@@ -162,6 +162,7 @@ export default function ChatView({ repo, messages, loading, onSend, onStop, onOp
           className="surface glow-ring pointer-events-auto mx-auto flex max-w-3xl items-end gap-2 p-2"
         >
           <textarea
+            maxLength={4000}
             ref={boxRef}
             rows={1}
             value={q}

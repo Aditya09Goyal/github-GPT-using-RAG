@@ -1,12 +1,12 @@
 import re
 from typing import Literal
 
-from langchain_core.vectorstores import VectorStoreRetriever
 from langchain_core.documents import Document
 
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.services.vectorstore import get_overview_doc, get_vectorstore, hybrid_search, similarity_search
+from app.services import reranker
+from app.services.vectorstore import get_overview_doc, hybrid_search, similarity_search
 
 logger = get_logger(__name__)
 
@@ -82,22 +82,6 @@ def keyword_query(question: str) -> str | None:
     return " | ".join(terms) or None
 
 
-def get_retriever(
-    collection_name: str, top_k: int | None = None
-) -> VectorStoreRetriever:
-    """
-    Returns a retriever for a given repo's collection.
-    A retriever wraps a vectorstore and exposes a simple interface:
-    give it a query string, get back the most relevant Documents.
-    """
-    store = get_vectorstore(collection_name)
-
-    return store.as_retriever(
-        search_type="similarity",
-        search_kwargs={"k": top_k or settings.retriever_top_k},
-    )
-
-
 def is_relevant(doc: Document, max_distance: float | None = None) -> bool:
     """
     Keeps a chunk if it matched a keyword of the question, OR its meaning is close enough
@@ -118,31 +102,39 @@ def retrieve_relevant_chunks(
     collection_name: str,
     top_k: int | None = None,
     mode: SearchMode | None = None,
+    rerank: bool | None = None,
 ) -> list[Document]:
     """
     Finds the chunks most relevant to the query in a repo's collection.
       mode="hybrid" (default): keyword + vector search merged with Reciprocal Rank Fusion
       mode="vector": cosine similarity only
+    With the reranker on, rerank_candidates results are fetched and re-scored by the cross-encoder,
+    and the best top_k are returned.
     Returns the raw Documents (text + metadata) — formatting them into a
-    prompt is the next file's (rag_chain.py) job, not this one.
+    prompt is rag_chain.py's job, not this one.
     """
     k = top_k or settings.retriever_top_k
     mode = mode or settings.search_mode
+    # rerank=None → whatever is configured; False turns it off; True can't turn on a model that isn't there
+    use_reranker = reranker.enabled() and rerank is not False
+    fetch = max(k, settings.rerank_candidates) if use_reranker else k
 
     if mode == "hybrid":
         ts_query = keyword_query(query)
-        results = hybrid_search(collection_name, query, ts_query, k)
+        results = hybrid_search(collection_name, query, ts_query, fetch)
         kept = [d for d in results if is_relevant(d)]
         if len(kept) < len(results):
             logger.info(f"Relevance filter dropped {len(results) - len(kept)} of {len(results)} chunks (off-topic)")
         results = kept
     else:
         ts_query = None
-        results = similarity_search(collection_name, query, k)
+        results = similarity_search(collection_name, query, fetch)
+
+    results = reranker.rerank(query, results, k) if use_reranker else results[:k]
 
     logger.info(
-        f"Retrieved {len(results)} chunks ({mode}) for query: '{query}' (collection: {collection_name})"
-        + (f" · keywords: {ts_query}" if ts_query else "")
+        f"Retrieved {len(results)} chunks ({mode}{', reranked' if use_reranker else ''}) for query: "
+        f"'{query}' (collection: {collection_name})" + (f" · keywords: {ts_query}" if ts_query else "")
     )
     for doc in results:
         m = doc.metadata

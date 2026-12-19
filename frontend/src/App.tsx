@@ -7,29 +7,73 @@ import IndexPanel from "./components/IndexPanel";
 import StatusBar, { type ServerState } from "./components/StatusBar";
 import Logo from "./components/Logo";
 import { Toaster, toast } from "react-hot-toast";
-import { ApiError, health, indexRepo, listRepos, loginUrl, removeRepo as removeRepoApi, streamQuestion } from "./api/client";
-import { clearToken, consumeLoginRedirect, getToken, userFromToken } from "./lib/auth";
+import { ApiError, health, indexRepo, listRepos, loginUrl, logout as logoutApi, me, removeRepo as removeRepoApi, streamQuestion } from "./api/client";
+import { clearUserHint, consumeLoginRedirect, loadUserHint, saveUserHint } from "./lib/auth";
 import { Database, Github, MessageSquareText, Sparkles } from "lucide-react";
 import { load, save } from "./lib/storage";
 import { parseGithubUrl, uid } from "./lib/repo";
 import { hasLines } from "./lib/citations";
 import type { ChatMessage, ChatTurn, Citation, LineFocus, ReindexState, Repo, User } from "./types/api";
 
-// runs once, before the first render: picks up  /#token=...  after GitHub login
+// runs once, before the first render: picks up  /#login=ok  or  /#auth_error=...  after GitHub login
 const loginRedirect = consumeLoginRedirect();
+const hint0 = loadUserHint();
 
-// Who is signed in never changes without a full page load (GitHub login and logout both reload),
-// so every per-user storage key can be fixed once here.
-const me0 = userFromToken(getToken());
-const key = (name: string) => `ghgpt:${name}:${me0?.login ?? "guest"}`;
-
-// How many earlier messages are sent with each question (the backend trims further).
+// How many earlier messages are sent with each question, and how long each may be
+// (the backend refuses more, and trims further before the LLM sees them).
 const HISTORY_MESSAGES = 10;
+const HISTORY_MESSAGE_CHARS = 4000;
 
-export default function App() {
-  const [user] = useState<User | null>(me0);
-  const [authError] = useState<string | null>(loginRedirect.error);
-  const [repos, setRepos] = useState<Repo[]>(() => (me0 ? load(key("repos"), []) : []));
+/**
+ * Works out who is signed in. The login cookie is HttpOnly, so the page asks GET /auth/me.
+ * The remembered profile hint is shown at once (no waiting for a sleeping free server);
+ * if the server says the login is gone, the app switches to signed-out.
+ * <App> is keyed by the login, so every per-user storage key is fixed for the life of one <App>.
+ */
+export default function Root() {
+  const [user, setUser] = useState<User | null>(() => (loginRedirect.justLoggedIn ? null : hint0));
+  const [checking, setChecking] = useState(loginRedirect.justLoggedIn || !hint0);
+  const [authError, setAuthError] = useState<string | null>(loginRedirect.error);
+
+  useEffect(() => {
+    let alive = true;
+    me()
+      .then((u) => {
+        if (!alive) return;
+        saveUserHint(u);
+        setUser(u);
+      })
+      .catch((e) => {
+        if (!alive) return;
+        if (e instanceof ApiError && e.status === 401) {
+          clearUserHint();
+          setUser(null);
+          if (loginRedirect.justLoggedIn) setAuthError("Sign-in didn't stick — your browser may be blocking the login cookie.");
+        } else if (loginRedirect.justLoggedIn) {
+          setAuthError("Signed in, but the server didn't answer — reload the page in a moment.");
+        }
+        // other network errors with a hint: keep showing the user; API calls report problems themselves
+      })
+      .finally(() => alive && setChecking(false));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  if (checking && !user && loginRedirect.justLoggedIn) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-4 text-sm text-muted">
+        <Logo className="h-12 w-12 animate-float" />
+        Signing you in…
+      </div>
+    );
+  }
+  return <App key={user?.login ?? "guest"} user={user} authError={authError} />;
+}
+
+function App({ user, authError }: { user: User | null; authError: string | null }) {
+  const key = (name: string) => `ghgpt:${name}:${user?.login ?? "guest"}`;
+  const [repos, setRepos] = useState<Repo[]>(() => (user ? load(key("repos"), []) : []));
   const [chats, setChats] = useState<Record<string, ChatMessage[]>>(() =>
     // an answer interrupted by a page reload is never going to finish
     Object.fromEntries(
@@ -88,7 +132,7 @@ export default function App() {
             const p = parseGithubUrl(r.url);
             if (!p) return [];
             const at = r.indexed_at ? Date.parse(r.indexed_at) : Date.now();
-            return [{ name: r.name, url: r.url, owner: p.owner, repo: p.repo, files: r.files || undefined, chunks: r.chunks || undefined, indexedAt: at, sha: r.commit_sha || undefined }];
+            return [{ name: r.name, url: r.url, owner: p.owner, repo: p.repo, files: r.files || undefined, chunks: r.chunks || undefined, indexedAt: at, sha: r.commit_sha || undefined, ref: r.ref || undefined }];
           }),
         ),
       )
@@ -117,9 +161,10 @@ export default function App() {
     };
   }, []);
 
-  // full reload so no state from this user leaks into the next one
-  function logout(message: string | null = null) {
-    clearToken();
+  // signs out on the server (every device), then a full reload so no state from this user leaks into the next one
+  async function logout(message: string | null = null) {
+    clearUserHint();
+    await logoutApi();
     window.location.replace(message ? `/#auth_error=${encodeURIComponent(message)}` : "/");
   }
 
@@ -186,12 +231,12 @@ export default function App() {
     const set = (s: ReindexState) => setReindexing((m) => ({ ...m, [name]: s }));
     set({ status: "running", stage: "Starting…", pct: 0 });
     try {
-      const job = await indexRepo({ repo_url: r.url, collection_name: name, force: true }, (j) =>
+      const job = await indexRepo({ repo_url: r.url, ref: r.ref ?? null, collection_name: name, force: true }, (j) =>
         set({ status: "running", stage: j.stage, pct: j.chunks ? Math.round((j.embedded / j.chunks) * 100) : 0 }),
       );
       setRepos((list) => list.map((x) => (x.name === name ? { ...x, files: job.files || x.files, chunks: job.chunks || x.chunks, indexedAt: Date.now(), sha: job.commit_sha || x.sha } : x)));
       set({ status: "done", stage: "Done", pct: 100 });
-      toast.success(`${r.repo} re-indexed — line-level sources are ready ✨`);
+      toast.success(job.stage === "Already up to date" ? `${r.repo} is already up to date ✨` : `${r.repo} re-indexed — only changed files were re-embedded ✨`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return logout("Your login expired — sign in again.");
       set({ status: "failed", stage: "Failed", pct: 0 });
@@ -205,7 +250,7 @@ export default function App() {
     const history: ChatTurn[] = (chats[name] ?? [])
       .filter((m) => !m.error && m.content.trim())
       .slice(-HISTORY_MESSAGES)
-      .map((m) => ({ role: m.role, content: m.content }));
+      .map((m) => ({ role: m.role, content: m.content.slice(0, HISTORY_MESSAGE_CHARS) }));
 
     const answerId = uid();
     const add = (m: ChatMessage) => setChats((c) => ({ ...c, [name]: [...(c[name] ?? []), m] }));

@@ -2,6 +2,15 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.repo import COLLECTION_NAME_PATTERN
+
+# Upper bounds so a single request can't make the server parse and hold megabytes of text.
+# The frontend sends at most 10 earlier messages, each cut to 4,000 characters; the backend
+# trims history further before it reaches the LLM (history_max_messages / history_max_chars).
+MAX_QUESTION_CHARS = 4000
+MAX_HISTORY_MESSAGES = 20
+MAX_TURN_CHARS = 8000
+
 
 class ChatTurn(BaseModel):
     """
@@ -9,17 +18,20 @@ class ChatTurn(BaseModel):
     so follow-up questions ("and where is that called?") can be understood.
     """
     role: Literal["user", "assistant"]
-    content: str
+    content: str = Field(..., max_length=MAX_TURN_CHARS)
 
 
 class ChatRequest(BaseModel):
     """
     What the client sends to ask a question about an already-indexed repo.
     """
-    question: str = Field(..., min_length=1, description="The user's question about the repo")
-    collection_name: str = Field(..., description="Which indexed repo to query")
+    question: str = Field(
+        ..., min_length=1, max_length=MAX_QUESTION_CHARS, description="The user's question about the repo"
+    )
+    collection_name: str = Field(..., pattern=COLLECTION_NAME_PATTERN, description="Which indexed repo to query")
     history: list[ChatTurn] = Field(
         default_factory=list,
+        max_length=MAX_HISTORY_MESSAGES,
         description="Earlier messages in this chat, oldest first. Only the most recent few are used.",
     )
 

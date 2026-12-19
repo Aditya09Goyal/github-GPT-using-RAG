@@ -10,6 +10,9 @@ import os
 
 os.environ.setdefault("GROQ_API_KEY", "test-key")
 os.environ.setdefault("JWT_SECRET", "test-secret-that-is-at-least-32-characters-long")
+# no model downloads in tests: the reranker is replaced by fakes where it is tested
+os.environ["RERANKER_MODEL"] = ""
+os.environ["RUN_INDEXER_IN_API"] = "false"
 os.environ["DATABASE_URL"] = (
     os.environ.get("TEST_DATABASE_URL") or "postgresql://test:test@localhost:1/test"
 )

@@ -1,26 +1,27 @@
 import logging
 import sys
 
+from app.core.errors import RequestIdFilter
+
 
 def setup_logging(level: str = "INFO") -> None:
     """
     Configures root logging for the whole app.
-    Call this once, at startup, in main.py — before anything else runs.
+    Call this once, at startup — before anything else runs.
+    Every line carries the request id (or "-" outside a request), so one failing request
+    can be followed through the logs: grep for the id the user saw.
     """
+    handler = logging.StreamHandler(sys.stdout)
+    handler.addFilter(RequestIdFilter())
     logging.basicConfig(
         level=level,
-        format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
+        format="%(asctime)s | %(levelname)-8s | %(request_id)s | %(name)s | %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
-        handlers=[
-            logging.StreamHandler(sys.stdout),
-        ],
+        handlers=[handler],
     )
 
-    # Quiet down noisy third-party libraries — we don't need their debug-level
-    # chatter cluttering our logs (this matters a lot once chromadb / langchain
-    # are in the mix, they log aggressively at INFO level)
+    # Quiet down noisy third-party libraries
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    logging.getLogger("chromadb").setLevel(logging.WARNING)
     logging.getLogger("sentence_transformers").setLevel(logging.WARNING)
 
 

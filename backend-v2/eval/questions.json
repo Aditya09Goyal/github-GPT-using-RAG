@@ -1,207 +1,1595 @@
 {
-  "version": 1,
-  "description": "Curated retrieval + answer evaluation set. expected_files = files that contain the answer (a hit on ANY of them counts for Hit@k / MRR). reference_answer is what the LLM judge compares against. Tags: identifier = question names an exact code identifier (hybrid search target), concept = natural-language question, multi_file = answer spans several files.",
+  "version": 2,
+  "description": "Curated retrieval + answer evaluation set. expected_files = files that contain the answer (a hit on ANY of them counts for Hit@k / MRR). reference_answer is what the LLM judge compares against. Tags: identifier = question names an exact code identifier (hybrid search target), concept = natural-language question, multi_file = answer spans several files. Repos with a ref are pinned to that tag so the ground truth never drifts; three are external projects (requests, express, flask) the system was never tuned on.",
   "repos": [
     {
       "repo_url": "https://github.com/Aditya09Goyal/github-GPT-using-RAG",
-      "collection_name": "aditya09goyal-github-gpt-using-rag",
-      "notes": "Ground truth written against the main branch. Index the repo in the app (or re-index after merging line-number support) before running the eval.",
+      "notes": "Ground truth written against the main branch (default branch, so no ref). Run with --index to index it first, or index it in the app.",
       "questions": [
         {
           "id": "ghgpt-01",
           "question": "How are repository files split into chunks, and what chunk size and overlap are used?",
-          "expected_files": ["backend-v2/app/services/chunker.py", "backend-v2/app/core/config.py"],
-          "reference_answer": "chunk_files reads each file and splits it with LangChain's RecursiveCharacterTextSplitter, using a language-aware splitter (RecursiveCharacterTextSplitter.from_language) chosen by file extension via LANGUAGE_BY_EXT, or a plain recursive splitter otherwise. Defaults are chunk_size=1000 and chunk_overlap=200 characters (settings in config.py). Each chunk text is prefixed with a 'File: <relative path>' line.",
-          "tags": ["concept", "multi_file"]
+          "expected_files": [
+            "backend-v2/app/services/chunker.py",
+            "backend-v2/app/services/code_chunker.py",
+            "backend-v2/app/core/config.py"
+          ],
+          "reference_answer": "chunk_file first tries code_chunker.chunk_code, which parses the file with tree-sitter and cuts it along functions, classes and methods (big definitions are split further, tiny neighbours merged), recording each chunk's scope and symbol names. Files with no grammar, or where parsing fails, fall back to LangChain's RecursiveCharacterTextSplitter (language-aware via LANGUAGE_BY_EXT). chunk_size=1000 characters; chunk_overlap=200 is only used by the fallback splitter. Each chunk starts with a 'File: <path>' header, plus '· in <scope>' for code.",
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
         },
         {
           "id": "ghgpt-02",
           "question": "Which embedding model is used and how is it loaded?",
-          "expected_files": ["backend-v2/app/services/embeddings.py", "backend-v2/app/core/config.py"],
-          "reference_answer": "sentence-transformers/all-MiniLM-L6-v2 (384-dim), run through fastembed on ONNX Runtime instead of PyTorch to save RAM, wrapped in a LangChain-compatible FastEmbedEmbeddings class with threads=1. get_embedding_model() keeps a module-level singleton; main.py loads it at startup so the first question isn't slow.",
-          "tags": ["concept", "multi_file"]
+          "expected_files": [
+            "backend-v2/app/services/embeddings.py",
+            "backend-v2/app/core/model_defaults.py",
+            "backend-v2/app/core/config.py"
+          ],
+          "reference_answer": "snowflake/snowflake-arctic-embed-xs (384 dimensions, 512-token input), named in model_defaults.py and run through fastembed on ONNX Runtime with threads=1 to save RAM. FastEmbedEmbeddings is a LangChain-compatible wrapper that adds the query prefix ('Represent this sentence for searching relevant passages: ') to questions only. get_embedding_model() keeps a thread-safe singleton that main.py's lifespan loads at startup; the model is downloaded into the Docker image at build time.",
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
         },
         {
           "id": "ghgpt-03",
           "question": "What is MAX_FILE_BYTES and what is it used for?",
-          "expected_files": ["backend-v2/app/services/github_loader.py"],
+          "expected_files": [
+            "backend-v2/app/services/github_loader.py"
+          ],
           "reference_answer": "MAX_FILE_BYTES = 200_000 (about 200 KB) in github_loader.py. collect_files skips any file larger than that (e.g. minified bundles or data dumps) so they are not indexed.",
-          "tags": ["identifier"]
+          "tags": [
+            "identifier"
+          ]
         },
         {
           "id": "ghgpt-04",
           "question": "Which folders are skipped when collecting files to index?",
-          "expected_files": ["backend-v2/app/services/github_loader.py"],
+          "expected_files": [
+            "backend-v2/app/services/github_loader.py"
+          ],
           "reference_answer": "IGNORED_DIRS: .git, node_modules, venv, __pycache__, dist, build, .next, .venv, .cache, .vite, vendor, target, coverage, .idea, .vscode, site-packages. Lockfiles in IGNORED_FILES and *.min.js / *.min.css / *.map files are skipped too.",
-          "tags": ["concept"]
+          "tags": [
+            "concept"
+          ]
         },
         {
           "id": "ghgpt-05",
           "question": "How does needs_rewrite decide whether a follow-up question must be rewritten?",
-          "expected_files": ["backend-v2/app/services/rag_chain.py"],
+          "expected_files": [
+            "backend-v2/app/services/rag_chain.py"
+          ],
           "reference_answer": "needs_rewrite first removes phrases like 'this project/repo/codebase/app' (the _THIS_REPO regex), then returns True if the question has 3 or fewer words or contains a word that refers back to the conversation (the _REFERS_BACK regex: it, this, that, they, them, previous, same, more, ...). Only then is the question condensed with an LLM call.",
-          "tags": ["identifier"]
+          "tags": [
+            "identifier"
+          ]
         },
         {
           "id": "ghgpt-06",
           "question": "What happens in condense_question if the small condense model fails?",
-          "expected_files": ["backend-v2/app/services/rag_chain.py"],
+          "expected_files": [
+            "backend-v2/app/services/rag_chain.py"
+          ],
           "reference_answer": "It logs a warning, sets the module flag _condense_broken = True so the small model isn't tried again, and retries the rewrite with the main LLM (get_llm). If that also fails it logs the exception and returns the original question unchanged.",
-          "tags": ["identifier"]
+          "tags": [
+            "identifier"
+          ]
         },
         {
           "id": "ghgpt-07",
           "question": "Which LLM generates the answers, and with what temperature and reasoning effort?",
-          "expected_files": ["backend-v2/app/services/rag_chain.py", "backend-v2/app/core/config.py"],
-          "reference_answer": "Groq's openai/gpt-oss-120b via langchain_groq ChatGroq, temperature 0.2, with reasoning_effort='low' (only passed for gpt-oss models). Follow-up rewriting uses the smaller openai/gpt-oss-20b at temperature 0.",
-          "tags": ["concept", "multi_file"]
+          "expected_files": [
+            "backend-v2/app/services/rag_chain.py",
+            "backend-v2/app/core/config.py"
+          ],
+          "reference_answer": "Groq's openai/gpt-oss-120b via langchain_groq ChatGroq at temperature 0.2, with reasoning_effort='low' (only passed for gpt-oss models) and max_retries=1. If it fails, with_fallbacks tries the models in llm_fallback_models (openai/gpt-oss-20b by default) and an optional OpenAI-compatible provider. Follow-up rewriting uses openai/gpt-oss-20b at temperature 0.",
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
         },
         {
           "id": "ghgpt-08",
           "question": "How does indexing avoid leaving a half-indexed repository behind if it crashes?",
-          "expected_files": ["backend-v2/app/api/routes_repo.py", "backend-v2/app/services/vectorstore.py"],
-          "reference_answer": "_run_index writes all vectors into a temporary '<name>__tmp' collection and only calls rename_collection(tmp, name) once everything succeeded; rename_collection deletes any older copy and renames in one transaction. On any failure the tmp collection is deleted, and leftovers from a previous crashed run are deleted before starting.",
-          "tags": ["concept", "multi_file"]
+          "expected_files": [
+            "backend-v2/app/services/indexer.py",
+            "backend-v2/app/services/vectorstore.py"
+          ],
+          "reference_answer": "run_index builds the new index in a temporary '<name>__tmp' collection (unchanged files' chunks are copied in, changed files embedded) and only calls rename_collection(tmp, name) once everything succeeded; rename_collection deletes the old copy and renames in one transaction, so chat keeps using the old index until then. On any failure the tmp collection is deleted, leftovers from a crashed run are deleted before starting, and a job whose worker stops sending heartbeats is retried or marked failed.",
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
         },
         {
           "id": "ghgpt-09",
           "question": "When is a repository rejected with RepoTooLarge?",
-          "expected_files": ["backend-v2/app/api/routes_repo.py", "backend-v2/app/core/config.py"],
-          "reference_answer": "Before cloning, if the GitHub API reports a size above max_repo_mb (150 MB); after scanning, if there are no indexable files or more than max_files (1500); and after chunking, if there are more than max_chunks (8000) chunks.",
-          "tags": ["identifier", "multi_file"]
+          "expected_files": [
+            "backend-v2/app/services/indexer.py",
+            "backend-v2/app/core/config.py"
+          ],
+          "reference_answer": "Before cloning, if the GitHub API reports a size above max_repo_mb (150 MB) or doesn't answer at all; after scanning, if there are no indexable files or more than max_files (1500); and after chunking, if reused plus new chunks exceed max_chunks (8000).",
+          "tags": [
+            "identifier",
+            "multi_file"
+          ]
         },
         {
           "id": "ghgpt-10",
           "question": "How does the GitHub OAuth login flow work on the backend?",
-          "expected_files": ["backend-v2/app/api/routes_auth.py", "backend-v2/app/core/auth.py"],
-          "reference_answer": "GET /auth/github/login redirects to GitHub's authorize URL with client_id, redirect_uri, scope=read:user and a signed 10-minute state JWT (CSRF protection). GET /auth/github/callback verifies the state, exchanges the code for a GitHub access token with httpx, reads /user, then discards the GitHub token and redirects to the frontend with the app's own JWT (create_token) in the URL #hash.",
-          "tags": ["concept", "multi_file"]
+          "expected_files": [
+            "backend-v2/app/api/routes_auth.py",
+            "backend-v2/app/core/auth.py"
+          ],
+          "reference_answer": "GET /auth/github/login sets a random nonce in a short-lived HttpOnly cookie (ghgpt_oauth_nonce) and redirects to GitHub with client_id, redirect_uri, scope=read:user and a signed 10-minute state JWT holding that nonce. GET /auth/github/callback checks the state's signature and that its nonce matches the cookie (hmac.compare_digest — stops login CSRF), exchanges the code for a GitHub token with httpx, reads /user, discards the GitHub token, records the login in auth_users, sets the app's JWT as an HttpOnly session cookie and redirects to the frontend with /#login=ok.",
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
         },
         {
           "id": "ghgpt-11",
           "question": "How are the app's login tokens signed and how long are they valid?",
-          "expected_files": ["backend-v2/app/core/auth.py", "backend-v2/app/core/config.py"],
-          "reference_answer": "create_token signs a JWT with HS256 using settings.jwt_secret. The payload holds sub (GitHub login), name, avatar, iat and exp = now + jwt_expire_days (default 7 days). decode_token returns 401 for expired or invalid tokens.",
-          "tags": ["concept", "multi_file"]
+          "expected_files": [
+            "backend-v2/app/core/auth.py",
+            "backend-v2/app/core/config.py"
+          ],
+          "reference_answer": "create_token signs a JWT with HS256 using settings.jwt_secret. The payload holds sub (GitHub login), name, avatar, ver (the user's token version), iat and exp = now + jwt_expire_hours (4 hours). It is sent as an HttpOnly cookie. decode_token requires exp and sub and returns 401 for expired or invalid tokens; current_user also returns 401 if ver no longer matches auth_users.token_version, which logout increases to sign the user out everywhere.",
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
         },
         {
           "id": "ghgpt-12",
           "question": "What columns does the user_repos table have?",
-          "expected_files": ["backend-v2/app/services/user_repos.py"],
-          "reference_answer": "login, collection_name, repo_url, files, chunks, indexed_at (TIMESTAMPTZ default now()), with primary key (login, collection_name). It records which user has which repo in their list while the vectors themselves are shared.",
-          "tags": ["identifier"]
+          "expected_files": [
+            "backend-v2/app/services/user_repos.py"
+          ],
+          "reference_answer": "login, collection_name, repo_url, files, chunks, indexed_at (TIMESTAMPTZ default now()), plus commit_sha and ref (added with ALTER TABLE … ADD COLUMN IF NOT EXISTS), with primary key (login, collection_name). It records which user has which repo in their list while the vectors themselves are shared.",
+          "tags": [
+            "identifier"
+          ]
         },
         {
           "id": "ghgpt-13",
           "question": "What errors can POST /chat return before answering, and why?",
-          "expected_files": ["backend-v2/app/api/routes_chat.py", "backend-v2/app/services/user_repos.py"],
-          "reference_answer": "current_user returns 401 without a valid Bearer token. _ensure_collection uses user_repos.access: 403 if the repo isn't in the user's list, 404 if the collection has no vectors. If answering fails, 500 'Chat failed: ...'.",
-          "tags": ["concept", "multi_file"]
+          "expected_files": [
+            "backend-v2/app/api/routes_chat.py",
+            "backend-v2/app/services/user_repos.py",
+            "backend-v2/app/core/auth.py"
+          ],
+          "reference_answer": "current_user returns 401 without a valid login (or after logout), and 403 if a cookie-authenticated request lacks the X-Requested-With CSRF header. slowapi returns 429 when the per-user rate limit is hit, and the request schema returns 422 for over-long questions or history. _ensure_collection uses user_repos.access: 403 if the repo isn't in the user's list, 404 if it has no vectors, 409 if it was indexed with an older embedding model (a re-index is queued automatically). If answering fails, 500 with a generic message and an error id.",
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
         },
         {
           "id": "ghgpt-14",
           "question": "How does the frontend parse the streamed answer from /chat/stream?",
-          "expected_files": ["frontend/src/api/client.ts"],
+          "expected_files": [
+            "frontend/src/api/client.ts"
+          ],
           "reference_answer": "streamQuestion POSTs with fetch (EventSource only supports GET), pipes the body through TextDecoderStream, buffers text and splits Server-Sent Event blocks on blank lines, reads 'event:' and 'data:' lines, JSON-parses data, and dispatches sources/token events to handlers; 'error' throws an ApiError and 'done' resolves. A stream that closes without 'done' raises an error.",
-          "tags": ["concept"]
+          "tags": [
+            "concept"
+          ]
         },
         {
           "id": "ghgpt-15",
           "question": "What does collectionFromRepo do?",
-          "expected_files": ["frontend/src/lib/repo.ts"],
+          "expected_files": [
+            "frontend/src/lib/repo.ts"
+          ],
           "reference_answer": "It builds a safe collection name from owner and repo: lowercases 'owner-repo', replaces runs of invalid characters with '-', collapses dashes, trims leading/trailing - or _, pads names shorter than 3 chars with '-repo', and cuts to 63 characters.",
-          "tags": ["identifier"]
+          "tags": [
+            "identifier"
+          ]
         },
         {
           "id": "ghgpt-16",
           "question": "What information goes into the repository overview chunk?",
-          "expected_files": ["backend-v2/app/services/overview.py"],
-          "reference_answer": "build_overview creates one text block: owner/repo and URL, GitHub description, topics, stars/forks/default branch, owner, contributors with commit counts, languages (all via the GitHub REST API), the sorted file list (up to 200 paths) and the first 1500 characters of the README. It is stored under the special source '__overview__' and always added to the LLM context.",
-          "tags": ["concept"]
+          "expected_files": [
+            "backend-v2/app/services/overview.py"
+          ],
+          "reference_answer": "build_overview creates one text block: owner/repo and URL, the indexed version (ref) if one was given, GitHub description, topics, stars/forks/default branch, owner, contributors with commit counts, languages (all via the GitHub REST API), the sorted file list (up to 200 paths) and the first 1500 characters of the README. It is stored under the special source '__overview__'. Architecture questions get it in full; other questions get compact_overview, which replaces the file list with counts and top-level folders and cuts the README to 600 characters.",
+          "tags": [
+            "concept"
+          ]
         },
         {
           "id": "ghgpt-17",
           "question": "Where and how are chat messages saved in the browser?",
-          "expected_files": ["frontend/src/App.tsx", "frontend/src/lib/storage.ts"],
+          "expected_files": [
+            "frontend/src/App.tsx",
+            "frontend/src/lib/storage.ts"
+          ],
           "reference_answer": "App.tsx saves chats to localStorage via save() from lib/storage.ts under a per-user key ghgpt:chats:<login>, keeping only the last 60 messages per repo. On load, streaming flags are cleared because interrupted answers will never finish. save/load swallow storage errors.",
-          "tags": ["concept", "multi_file"]
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
         },
         {
           "id": "ghgpt-18",
           "question": "How does the frontend wait for a repository to finish indexing?",
-          "expected_files": ["frontend/src/api/client.ts", "frontend/src/components/IndexPanel.tsx"],
+          "expected_files": [
+            "frontend/src/api/client.ts",
+            "frontend/src/components/IndexPanel.tsx"
+          ],
           "reference_answer": "indexRepo calls POST /repos, then polls GET /repos/{name}/status every 2 seconds, calling onProgress with the job each time, until status is done or failed. A 404 is thrown immediately (server lost the job); other errors are retried up to 15 times in a row. IndexPanel shows the stage, a step indicator and an embedded/chunks progress bar.",
-          "tags": ["concept", "multi_file"]
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
         },
         {
           "id": "ghgpt-19",
           "question": "How many earlier messages are sent to the LLM as conversation history?",
-          "expected_files": ["backend-v2/app/core/config.py", "backend-v2/app/services/rag_chain.py", "frontend/src/App.tsx"],
-          "reference_answer": "The frontend sends the last 10 non-error messages (HISTORY_MESSAGES). The backend's _trim_history keeps only the last history_max_messages = 6 and cuts each to history_max_chars = 1500 characters.",
-          "tags": ["concept", "multi_file"]
+          "expected_files": [
+            "backend-v2/app/core/config.py",
+            "backend-v2/app/services/rag_chain.py",
+            "frontend/src/App.tsx"
+          ],
+          "reference_answer": "The frontend sends the last 10 non-error messages (HISTORY_MESSAGES), each cut to 4000 characters; the request schema accepts at most 20 messages. The backend's _trim_history keeps only the last history_max_messages = 6 and cuts each to history_max_chars = 1500 characters.",
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
         },
         {
           "id": "ghgpt-20",
           "question": "How is the backend Docker image built and started?",
-          "expected_files": ["backend-v2/Dockerfile"],
-          "reference_answer": "FROM python:3.12-slim, installs git, installs dependencies from pyproject.toml with uv, downloads the all-MiniLM-L6-v2 fastembed model at build time into /app/.cache/fastembed, copies the app, and runs uvicorn app.main:app on host 0.0.0.0 and port $PORT (default 8000).",
-          "tags": ["concept"]
+          "expected_files": [
+            "backend-v2/Dockerfile"
+          ],
+          "reference_answer": "FROM python:3.12-slim, installs git, installs dependencies from pyproject.toml with uv, runs scripts/download_models.py to download the embedding model and the reranker into /app/.cache/fastembed at build time, copies the app, and runs uvicorn app.main:app on host 0.0.0.0 and port $PORT (default 8000) with --proxy-headers so client IPs behind the proxy are correct.",
+          "tags": [
+            "concept"
+          ]
         },
         {
           "id": "ghgpt-21",
           "question": "How does the file viewer load a file's contents?",
-          "expected_files": ["frontend/src/components/FileView.tsx", "frontend/src/lib/repo.ts"],
+          "expected_files": [
+            "frontend/src/components/FileView.tsx",
+            "frontend/src/lib/repo.ts"
+          ],
           "reference_answer": "FileView fetches the raw file from raw.githubusercontent.com (rawFileUrl: owner/repo/HEAD/path) and caches texts in an in-memory Map keyed by repo and path. It highlights the text with highlight.js and shows line numbers plus a link to the file on GitHub (blobUrl).",
-          "tags": ["concept", "multi_file"]
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
         },
         {
           "id": "ghgpt-22",
           "question": "Which languages get code-aware splitting in LANGUAGE_BY_EXT?",
-          "expected_files": ["backend-v2/app/services/chunker.py"],
-          "reference_answer": "Python, JS (.js/.jsx), TS (.ts/.tsx), Java, Go, Rust, C (.c/.h), C++ (.cpp/.hpp), C#, Kotlin, PHP, Ruby, Swift, Markdown and HTML. Other extensions use a plain RecursiveCharacterTextSplitter.",
-          "tags": ["identifier"]
+          "expected_files": [
+            "backend-v2/app/services/chunker.py"
+          ],
+          "reference_answer": "Python, JS (.js/.jsx), TS (.ts/.tsx), Java, Go, Rust, C (.c/.h), C++ (.cpp/.hpp), C#, Kotlin, PHP, Ruby, Swift, Scala, Lua, Markdown and HTML; .vue/.svelte use the HTML splitter and .dart the Java one. These are the fallback splitters — most code languages are first chunked by tree-sitter in code_chunker.py. Other extensions use a plain RecursiveCharacterTextSplitter.",
+          "tags": [
+            "identifier"
+          ]
         },
         {
           "id": "ghgpt-23",
           "question": "What happens when a user removes a repo from their list?",
-          "expected_files": ["backend-v2/app/api/routes_repo.py", "backend-v2/app/services/user_repos.py"],
-          "reference_answer": "DELETE /repos/{collection_name} returns 409 if the repo is still being indexed. Otherwise user_repos.remove_repo deletes only that user's row and returns how many users still have the repo; the vectors are deleted with delete_collection only when nobody has it anymore.",
-          "tags": ["concept", "multi_file"]
+          "expected_files": [
+            "backend-v2/app/api/routes_repo.py",
+            "backend-v2/app/services/user_repos.py"
+          ],
+          "reference_answer": "DELETE /repos/{collection_name} returns 404 if the repo isn't in the user's list and 409 if it is still being indexed. Otherwise user_repos.remove_repo deletes only that user's row and returns how many users still have the repo; the vectors are deleted with delete_collection only when nobody has it anymore.",
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
         },
         {
           "id": "ghgpt-24",
           "question": "Why does similarity_search use raw SQL instead of going through PGVector?",
-          "expected_files": ["backend-v2/app/services/vectorstore.py"],
+          "expected_files": [
+            "backend-v2/app/services/vectorstore.py"
+          ],
           "reference_answer": "PGVector added extra database round trips per question (collection lookup, and on first use CREATE EXTENSION / tables / collection), which is slow against a remote Neon database. The raw SQL does the top-k cosine search ordered by embedding <=> query vector in one round trip.",
-          "tags": ["identifier"]
+          "tags": [
+            "identifier"
+          ]
         },
         {
           "id": "ghgpt-25",
           "question": "How does the app wake up the free-tier backend when the page opens?",
-          "expected_files": ["frontend/src/App.tsx", "frontend/src/components/StatusBar.tsx"],
+          "expected_files": [
+            "frontend/src/App.tsx",
+            "frontend/src/components/StatusBar.tsx"
+          ],
           "reference_answer": "On mount App pings GET /health and retries every 5 seconds up to 18 more times. After 2.5 s without a reply the status becomes 'waking'; success sets 'online', giving up sets 'offline'. StatusBar shows a coloured dot and label for each state.",
-          "tags": ["concept", "multi_file"]
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
         },
         {
           "id": "ghgpt-26",
           "question": "What does the bench_models.py script measure?",
-          "expected_files": ["backend-v2/scripts/bench_models.py"],
+          "expected_files": [
+            "backend-v2/scripts/bench_models.py"
+          ],
           "reference_answer": "It times candidate Groq models (gpt-oss-20b, qwen, allam-2-7b, gpt-oss-120b) on the follow-up rewrite task using CONDENSE_PROMPT, running each test case 3 times, and prints the median latency and the rewrites so you can choose CONDENSE_MODEL.",
-          "tags": ["identifier"]
+          "tags": [
+            "identifier"
+          ]
         },
         {
           "id": "ghgpt-27",
-          "question": "How does the frontend read the logged-in user without calling the server?",
-          "expected_files": ["frontend/src/lib/auth.ts"],
-          "reference_answer": "userFromToken base64-decodes the JWT payload from localStorage (key ghgpt:token) and returns login/name/avatar if sub exists and exp hasn't passed. consumeLoginRedirect saves the token from the /#token=... redirect and removes it from the address bar.",
-          "tags": ["concept"]
+          "question": "How does the frontend know who is logged in when the page loads?",
+          "expected_files": [
+            "frontend/src/lib/auth.ts",
+            "frontend/src/App.tsx"
+          ],
+          "reference_answer": "The login token is in an HttpOnly cookie that JavaScript can't read. loadUserHint reads a non-secret profile hint (login, name, avatar_url) saved in localStorage under ghgpt:user, so Root can render the signed-in user at once; it then calls GET /auth/me, saves the fresh profile, or clears the hint on 401. consumeLoginRedirect reads /#login=ok or /#auth_error=... after GitHub login and removes it from the address bar.",
+          "tags": [
+            "concept"
+          ]
         },
         {
           "id": "ghgpt-28",
           "question": "Where is the per-repo vector store cached and when is the cache cleared?",
-          "expected_files": ["backend-v2/app/services/vectorstore.py"],
-          "reference_answer": "get_vectorstore caches one PGVector per collection in the module-level _stores dict (guarded by _cache_lock), and overview docs are cached in _overviews. _forget clears both when a collection is deleted or renamed (delete_collection, rename_collection).",
-          "tags": ["concept"]
+          "expected_files": [
+            "backend-v2/app/services/vectorstore.py"
+          ],
+          "reference_answer": "get_vectorstore caches one PGVector per collection in the module-level _stores dict (guarded by _cache_lock), and overview docs are cached in _overviews together with the time they were loaded (re-read after 60 seconds). _forget clears both when a collection is deleted or renamed (delete_collection, rename_collection).",
+          "tags": [
+            "concept"
+          ]
+        }
+      ]
+    },
+    {
+      "repo_url": "https://github.com/psf/requests",
+      "ref": "v2.34.2",
+      "notes": "Pinned to v2.34.2; ground truth checked against that tag.",
+      "questions": [
+        {
+          "id": "rq-01",
+          "question": "What does requests.get actually do under the hood?",
+          "expected_files": [
+            "src/requests/api.py"
+          ],
+          "reference_answer": "requests.get calls requests.request('get', url, ...), which opens a sessions.Session in a with-block and returns session.request(method=..., url=..., **kwargs), so every module-level call uses a fresh Session that is closed afterwards.",
+          "tags": [
+            "concept"
+          ]
+        },
+        {
+          "id": "rq-02",
+          "question": "How does Session.request build and send a request?",
+          "expected_files": [
+            "src/requests/sessions.py"
+          ],
+          "reference_answer": "Session.request creates a Request object, turns it into a PreparedRequest with prepare_request (merging session headers, cookies, auth, params and hooks), merges environment settings (proxies, verify, cert, stream) via merge_environment_settings, and calls self.send with the merged settings.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-03",
+          "question": "After a redirect, when does requests change the HTTP method to GET?",
+          "expected_files": [
+            "src/requests/sessions.py"
+          ],
+          "reference_answer": "rebuild_method turns the method into GET for a 303 See Other (unless HEAD), for a 302 Found (unless HEAD), and for a 301 Moved when the original method was POST.",
+          "tags": [
+            "concept"
+          ]
+        },
+        {
+          "id": "rq-04",
+          "question": "When is the Authorization header removed while following redirects?",
+          "expected_files": [
+            "src/requests/sessions.py"
+          ],
+          "reference_answer": "rebuild_auth deletes the Authorization header when should_strip_auth(old_url, new_url) is true: when the hostname changes, or the scheme/port changes, except for the allowed http:80 → https:443 upgrade on the same host. New auth from netrc may then be applied.",
+          "tags": [
+            "concept"
+          ]
+        },
+        {
+          "id": "rq-05",
+          "question": "How does Session.resolve_redirects follow redirects and limit them?",
+          "expected_files": [
+            "src/requests/sessions.py"
+          ],
+          "reference_answer": "resolve_redirects loops while get_redirect_target returns a location, copies the request, counts redirects and raises TooManyRedirects when max_redirects (30 by default) is exceeded, resolves relative URLs, rebuilds the method, auth, proxies and cookies, rewinds the body if needed and sends the new request.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-06",
+          "question": "What are HTTPAdapter's default pool size, retries and blocking settings?",
+          "expected_files": [
+            "src/requests/adapters.py"
+          ],
+          "reference_answer": "adapters.py defines DEFAULT_POOLSIZE = 10 (pool_connections and pool_maxsize), DEFAULT_RETRIES = 0, DEFAULT_POOLBLOCK = False and DEFAULT_POOL_TIMEOUT = None.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-07",
+          "question": "How is the max_retries argument of HTTPAdapter turned into a urllib3 Retry object?",
+          "expected_files": [
+            "src/requests/adapters.py"
+          ],
+          "reference_answer": "With the default (0) it becomes Retry(0, read=False) so read errors are not retried; any other value goes through Retry.from_int(max_retries), and a Retry instance can also be passed directly.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-08",
+          "question": "What does HTTPAdapter.send do and how does it map urllib3 errors to requests exceptions?",
+          "expected_files": [
+            "src/requests/adapters.py"
+          ],
+          "reference_answer": "send gets a connection for the URL, verifies certificates, builds the request URL and headers, and calls conn.urlopen with the timeout; urllib3 errors are translated: ConnectTimeoutError → ConnectTimeout, MaxRetryError/ProtocolError → ConnectionError, ProxyError → ProxyError, SSLError → SSLError, ReadTimeoutError → ReadTimeout. The result goes through build_response.",
+          "tags": [
+            "concept"
+          ]
+        },
+        {
+          "id": "rq-09",
+          "question": "How does Response.raise_for_status decide whether to raise?",
+          "expected_files": [
+            "src/requests/models.py"
+          ],
+          "reference_answer": "It builds an error message for 400-499 (Client Error) and 500-599 (Server Error) status codes, including the reason and URL, and raises HTTPError with the response attached; other status codes don't raise.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-10",
+          "question": "How does Response.json decode the body and what is raised for invalid JSON?",
+          "expected_files": [
+            "src/requests/models.py",
+            "src/requests/exceptions.py"
+          ],
+          "reference_answer": "If no encoding is set and the content is long enough it guesses the UTF encoding with guess_json_utf and decodes the bytes; otherwise it parses self.text. A JSON decoding error is re-raised as requests.exceptions.JSONDecodeError (RequestsJSONDecodeError), which subclasses InvalidJSONError.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-11",
+          "question": "How is the text encoding of a response determined?",
+          "expected_files": [
+            "src/requests/models.py",
+            "src/requests/utils.py"
+          ],
+          "reference_answer": "Response.encoding comes from the Content-Type header (get_encoding_from_headers, which defaults text/* to ISO-8859-1 and JSON to utf-8). Response.text uses it, and if it is None falls back to apparent_encoding, which runs chardet/charset_normalizer detection on the content.",
+          "tags": [
+            "concept"
+          ]
+        },
+        {
+          "id": "rq-12",
+          "question": "What does Response.iter_content do?",
+          "expected_files": [
+            "src/requests/models.py",
+            "src/requests/utils.py"
+          ],
+          "reference_answer": "iter_content yields the body in chunks of chunk_size bytes: from the raw urllib3 stream (raw.stream) when streaming, or by slicing already-read content with iter_slices. It raises StreamConsumedError if the content was already consumed, and with decode_unicode=True decodes chunks via stream_decode_response_unicode.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-13",
+          "question": "How does iter_lines split the streamed body into lines?",
+          "expected_files": [
+            "src/requests/models.py"
+          ],
+          "reference_answer": "iter_lines iterates over iter_content chunks, keeps a pending partial line between chunks, splits on the delimiter if one is given (otherwise splitlines), and yields complete lines, finally yielding any leftover.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-14",
+          "question": "How does PreparedRequest.prepare_body encode JSON, form data and files?",
+          "expected_files": [
+            "src/requests/models.py"
+          ],
+          "reference_answer": "If json is given and no data/files, it is serialized with complexjson.dumps(allow_nan=False), encoded to bytes and content type application/json. Streams/iterables are sent as-is with chunked or Content-Length; files go through _encode_files (multipart/form-data); plain data through _encode_params (application/x-www-form-urlencoded). prepare_content_length then sets the length.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-15",
+          "question": "How does requests build multipart/form-data bodies for file uploads?",
+          "expected_files": [
+            "src/requests/models.py"
+          ],
+          "reference_answer": "_encode_files turns the data fields and files (tuples of filename, fileobj, content type, headers) into urllib3 RequestField objects and encodes them with encode_multipart_formdata, returning the body and the multipart content type with boundary.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-16",
+          "question": "How does prepare_url validate and normalise the URL?",
+          "expected_files": [
+            "src/requests/models.py",
+            "src/requests/exceptions.py"
+          ],
+          "reference_answer": "prepare_url strips whitespace, leaves non-HTTP schemes alone, parses with urllib3's parse_url (InvalidURL on failure), raises MissingSchema when there is no scheme and InvalidURL when there is no host, IDNA-encodes non-ASCII hosts, merges params into the query and requotes the result with requote_uri.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-17",
+          "question": "How is the HTTP Basic Authorization header built?",
+          "expected_files": [
+            "src/requests/auth.py"
+          ],
+          "reference_answer": "_basic_auth_str encodes username and password (latin1 for str), joins them with ':' and base64-encodes them into 'Basic <token>'. HTTPBasicAuth.__call__ sets r.headers['Authorization'] to that string.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-18",
+          "question": "How does HTTPDigestAuth respond to a 401 challenge?",
+          "expected_files": [
+            "src/requests/auth.py"
+          ],
+          "reference_answer": "It registers handle_401 as a response hook. On a 401 with a Digest WWW-Authenticate header (and num_401_calls < 2) it parses the challenge, consumes the response, rewinds the body, builds a new Authorization header with build_digest_header (nonce, qop, MD5/SHA algorithms, cnonce, nc) and resends the request via the connection.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-19",
+          "question": "What is CaseInsensitiveDict and how does it work?",
+          "expected_files": [
+            "src/requests/structures.py"
+          ],
+          "reference_answer": "A MutableMapping used for headers that stores entries as lowercased key → (original key, value), so lookups ignore case while iteration returns the original casing; it also has lower_items() and case-insensitive equality.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-20",
+          "question": "How does requests expose status codes like requests.codes.ok?",
+          "expected_files": [
+            "src/requests/status_codes.py",
+            "src/requests/structures.py"
+          ],
+          "reference_answer": "status_codes.py maps each code to names in _codes and _init() sets every name (and its upper-case version) as an attribute on codes, a LookupDict from structures.py that returns None for unknown keys instead of raising.",
+          "tags": [
+            "concept"
+          ]
+        },
+        {
+          "id": "rq-21",
+          "question": "What does RequestsCookieJar add on top of the standard CookieJar?",
+          "expected_files": [
+            "src/requests/cookies.py"
+          ],
+          "reference_answer": "It is a CookieJar with a dict-like interface: get/set with domain and path, items/keys/values, get_dict, list_domains/list_paths, multiple_domains, update and copy; lookups with several matching cookies raise CookieConflictError via _find_no_duplicates.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-22",
+          "question": "How are cookies from a response stored in a cookie jar?",
+          "expected_files": [
+            "src/requests/cookies.py"
+          ],
+          "reference_answer": "extract_cookies_to_jar wraps the request in MockRequest and the urllib3 response's headers in MockResponse so http.cookiejar can read them, then calls jar.extract_cookies(res, req).",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-23",
+          "question": "How does requests decide which proxy to use, including NO_PROXY?",
+          "expected_files": [
+            "src/requests/utils.py",
+            "src/requests/sessions.py"
+          ],
+          "reference_answer": "Proxies come from the request, the session and the environment (get_environ_proxies, unless trust_env is off). should_bypass_proxies checks NO_PROXY entries (hostnames, suffixes, CIDR ranges via address_in_network) and proxy_bypass; select_proxy picks the most specific key (scheme://host, scheme, all://host, all). Sessions merge them in merge_environment_settings / rebuild_proxies.",
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "rq-24",
+          "question": "How does requests read credentials from a .netrc file?",
+          "expected_files": [
+            "src/requests/utils.py"
+          ],
+          "reference_answer": "get_netrc_auth looks at the NETRC environment variable or ~/.netrc and ~/_netrc (NETRC_FILES), parses the file with the netrc module, finds the entry for the URL's host and returns (login, password); errors are ignored unless raise_errors is set.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-25",
+          "question": "What default headers and User-Agent does requests send?",
+          "expected_files": [
+            "src/requests/utils.py"
+          ],
+          "reference_answer": "default_headers returns a CaseInsensitiveDict with User-Agent from default_user_agent() ('python-requests/<version>'), Accept-Encoding = DEFAULT_ACCEPT_ENCODING (built from urllib3's make_headers(accept_encoding=True), e.g. 'gzip, deflate', plus br/zstd when those packages are installed), Accept '*/*' and Connection 'keep-alive'.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-26",
+          "question": "How is the exception hierarchy of requests organised?",
+          "expected_files": [
+            "src/requests/exceptions.py"
+          ],
+          "reference_answer": "Everything derives from RequestException (an IOError). Subclasses include HTTPError, ConnectionError (with ProxyError, SSLError, ConnectTimeout), Timeout (ConnectTimeout, ReadTimeout), URLRequired, TooManyRedirects, MissingSchema/InvalidSchema/InvalidURL, InvalidHeader, InvalidJSONError/JSONDecodeError, ChunkedEncodingError, ContentDecodingError, StreamConsumedError, RetryError and UnrewindableBodyError; warnings derive from RequestsWarning.",
+          "tags": [
+            "concept"
+          ]
+        },
+        {
+          "id": "rq-27",
+          "question": "What is the difference between ConnectTimeout and ReadTimeout?",
+          "expected_files": [
+            "src/requests/exceptions.py",
+            "src/requests/adapters.py"
+          ],
+          "reference_answer": "ConnectTimeout (a ConnectionError and a Timeout) means the connection couldn't be established in time and is safe to retry; ReadTimeout (a Timeout) means the server didn't send data in time. The adapter raises them from urllib3's ConnectTimeoutError and ReadTimeoutError.",
+          "tags": [
+            "identifier",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "rq-28",
+          "question": "How do request hooks work in requests?",
+          "expected_files": [
+            "src/requests/hooks.py",
+            "src/requests/models.py"
+          ],
+          "reference_answer": "HOOKS only defines 'response'. default_hooks() returns an empty list per event; Request.register_hook adds callables; dispatch_hook calls every hook for the event with the response and replaces it with a hook's non-None return value.",
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "rq-29",
+          "question": "How does merge_setting combine request-level and session-level settings?",
+          "expected_files": [
+            "src/requests/sessions.py"
+          ],
+          "reference_answer": "If one side is None the other is returned; if either isn't a Mapping the request value wins; otherwise both are merged into a dict_class (request keys override session keys) and keys whose request value is None are removed.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-30",
+          "question": "How does a Session choose which transport adapter handles a URL?",
+          "expected_files": [
+            "src/requests/sessions.py"
+          ],
+          "reference_answer": "Session mounts HTTPAdapter for 'https://' and 'http://'. get_adapter returns the adapter whose prefix matches the lowercased URL (prefixes are kept sorted longest first by mount), raising InvalidSchema if none matches.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-31",
+          "question": "How does requests verify TLS certificates and where does the CA bundle come from?",
+          "expected_files": [
+            "src/requests/adapters.py",
+            "src/requests/utils.py",
+            "src/requests/certs.py"
+          ],
+          "reference_answer": "cert_verify sets cert_reqs to CERT_REQUIRED when verify is truthy and uses verify as a CA bundle path or directory, falling back to DEFAULT_CA_BUNDLE_PATH, which comes from certs.where() (certifi). verify=False sets CERT_NONE; client certs come from the cert argument.",
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "rq-32",
+          "question": "What does python -m requests.help print?",
+          "expected_files": [
+            "src/requests/help.py"
+          ],
+          "reference_answer": "help.main() prints json.dumps(info()) — platform and Python implementation/version, versions of requests, urllib3, chardet/charset_normalizer, idna, cryptography and pyOpenSSL, and system SSL information — for bug reports.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-33",
+          "question": "What does requests check about its dependencies when it is imported?",
+          "expected_files": [
+            "src/requests/__init__.py"
+          ],
+          "reference_answer": "check_compatibility verifies the urllib3 version (at least 1.21.1) and that chardet or charset_normalizer is installed in a supported version range, warning with RequestsDependencyWarning otherwise.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-34",
+          "question": "How does requests compute the length of a request body?",
+          "expected_files": [
+            "src/requests/utils.py"
+          ],
+          "reference_answer": "super_len handles objects with __len__, a .len attribute, real files (os.fstat size) and seekable streams (current position vs end), subtracting what was already read, and returns 0 when the length can't be found.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-35",
+          "question": "How is a request body rewound before resending after a redirect?",
+          "expected_files": [
+            "src/requests/utils.py",
+            "src/requests/sessions.py"
+          ],
+          "reference_answer": "PreparedRequest records _body_position when the body is a stream; rewind_body seeks the body back to that position and raises UnrewindableBodyError if it can't; resolve_redirects calls it when the redirected request keeps its body.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "rq-36",
+          "question": "What is the overall architecture of requests — which modules handle what?",
+          "expected_files": [
+            "src/requests/api.py",
+            "src/requests/sessions.py",
+            "src/requests/adapters.py",
+            "src/requests/models.py"
+          ],
+          "reference_answer": "api.py offers the module-level get/post/... functions that use a temporary Session; sessions.py holds Session (settings, cookies, redirects, adapters); models.py defines Request, PreparedRequest and Response; adapters.py has HTTPAdapter that sends prepared requests through urllib3 connection pools; utils, cookies, auth, structures and exceptions support them.",
+          "tags": [
+            "architecture",
+            "multi_file"
+          ]
+        }
+      ]
+    },
+    {
+      "repo_url": "https://github.com/expressjs/express",
+      "ref": "v5.3.0",
+      "notes": "Pinned to v5.3.0; ground truth checked against that tag.",
+      "questions": [
+        {
+          "id": "ex-01",
+          "question": "How is an Express application created?",
+          "expected_files": [
+            "lib/express.js"
+          ],
+          "reference_answer": "createApplication defines app as a function (req, res, next) that calls app.handle, mixes in EventEmitter.prototype and the application prototype, creates app.request and app.response objects inheriting from the request/response prototypes, calls app.init() and returns app. It is the default export of express.",
+          "tags": [
+            "concept"
+          ]
+        },
+        {
+          "id": "ex-02",
+          "question": "What does app.listen do?",
+          "expected_files": [
+            "lib/application.js"
+          ],
+          "reference_answer": "app.listen creates an http server with http.createServer(this), wraps a callback so errors are passed to it, and calls server.listen with the given arguments, returning the server.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-03",
+          "question": "How does app.use mount middleware and sub-applications?",
+          "expected_files": [
+            "lib/application.js"
+          ],
+          "reference_answer": "app.use takes an optional path (default '/') and flattens the remaining arguments; a function without handle/set is passed to router.use. For a mounted Express app it sets mountpath and parent, registers a mounted_app wrapper that swaps req/res prototypes while the sub-app handles the request, and emits 'mount' on the sub-app. Calling it without functions throws a TypeError.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-04",
+          "question": "What default settings does an Express app start with?",
+          "expected_files": [
+            "lib/application.js"
+          ],
+          "reference_answer": "defaultConfiguration enables x-powered-by and sets etag 'weak', env from NODE_ENV (default development), query parser 'simple', subdomain offset 2 and trust proxy false; it creates app.locals with settings, mountpath '/', the View class, views './views', jsonp callback name 'callback', and enables view cache in production.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-05",
+          "question": "How do app.set, app.get with one argument, app.enable and app.enabled work?",
+          "expected_files": [
+            "lib/application.js"
+          ],
+          "reference_answer": "app.set(setting) with one argument returns the setting; with a value it stores it and for 'etag', 'query parser' and 'trust proxy' also compiles the matching function ('etag fn', 'query parser fn', 'trust proxy fn'). app.get(setting) with one argument is app.set(setting). enable/disable set true/false and enabled/disabled check the boolean value.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-06",
+          "question": "How are app.get, app.post and the other HTTP method functions created?",
+          "expected_files": [
+            "lib/application.js",
+            "lib/utils.js"
+          ],
+          "reference_answer": "utils exports methods as Node's http.METHODS in lower case; application.js loops over them with methods.forEach and defines app[method] which (except app.get with a single argument, which reads a setting) creates a route with this.route(path) and calls route[method] with the handlers.",
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "ex-07",
+          "question": "How does app.render render a view?",
+          "expected_files": [
+            "lib/application.js",
+            "lib/view.js"
+          ],
+          "reference_answer": "app.render merges app.locals, options._locals and the options into renderOptions, defaults cache to the 'view cache' setting, looks the view up in app.cache or creates a View with the default engine, root and engines, errors if view.path is missing, caches it and calls tryRender(view, renderOptions, done).",
+          "tags": [
+            "identifier",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "ex-08",
+          "question": "How does the View class find the template file and engine?",
+          "expected_files": [
+            "lib/view.js"
+          ],
+          "reference_answer": "The View constructor works out the extension (adding the default engine's extension if missing), loads and caches the engine with require(mod).__express when not registered, and calls lookup(name), which tries each root directory with resolve(), checking path + ext and path/index + ext via tryStat.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-09",
+          "question": "How does res.send handle different body types and ETags?",
+          "expected_files": [
+            "lib/response.js"
+          ],
+          "reference_answer": "res.send sets text/html for strings when no Content-Type is set, octet-stream for Buffers/typed arrays, and calls res.json for other objects. It computes the length, generates an ETag with the app's 'etag fn' if none is set, answers 304 when req.fresh, strips body headers for 204/304, and skips the body for HEAD requests.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-10",
+          "question": "How does res.json serialize the response body?",
+          "expected_files": [
+            "lib/response.js"
+          ],
+          "reference_answer": "res.json reads the 'json escape', 'json replacer' and 'json spaces' settings, serializes with stringify(value, replacer, spaces, escape) — which can escape <, > and & as unicode — sets Content-Type application/json if missing and calls res.send.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-11",
+          "question": "How does res.status validate the status code?",
+          "expected_files": [
+            "lib/response.js"
+          ],
+          "reference_answer": "res.status throws a TypeError if the code is not an integer and a RangeError if it is below 100 or above 999; otherwise it sets this.statusCode and returns res for chaining.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-12",
+          "question": "How does res.redirect work?",
+          "expected_files": [
+            "lib/response.js"
+          ],
+          "reference_answer": "res.redirect uses status 302 by default (or the status given first), sets the Location header via res.location, and uses res.format to send a short text or HTML body ('Found. Redirecting to ...'), with no body for HEAD requests.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-13",
+          "question": "How does res.cookie set a cookie?",
+          "expected_files": [
+            "lib/response.js"
+          ],
+          "reference_answer": "res.cookie merges options, serializes objects as 'j:' + JSON, signs the value with req.secret when signed is true (error if no secret), converts maxAge to expires and maxAge seconds, defaults path to '/', and appends the Set-Cookie header using cookie.serialize.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-14",
+          "question": "How does res.format perform content negotiation?",
+          "expected_files": [
+            "lib/response.js"
+          ],
+          "reference_answer": "res.format takes an object of type → handler, picks the best match with req.accepts on the keys, sets Vary: Accept, sets Content-Type for the chosen type and calls its handler; with no match it calls the default handler or forwards a 406 Not Acceptable error.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-15",
+          "question": "How do res.download and res.attachment set Content-Disposition?",
+          "expected_files": [
+            "lib/response.js"
+          ],
+          "reference_answer": "res.attachment sets Content-Type from the file extension and Content-Disposition via contentDisposition(filename). res.download calls sendFile with a Content-Disposition attachment header built by contentDisposition from the filename or path.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-16",
+          "question": "How does res.sendFile send a file?",
+          "expected_files": [
+            "lib/response.js"
+          ],
+          "reference_answer": "res.sendFile requires a path (absolute or with a root option), creates a send stream for it and pipes it with sendfile(), which handles errors, aborted requests, directories and the callback.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-17",
+          "question": "How does req.get read a header, and what is special about Referer?",
+          "expected_files": [
+            "lib/request.js"
+          ],
+          "reference_answer": "req.get/req.header require a string name (TypeError otherwise), lowercase it, and for 'referer' or 'referrer' return either spelling of the header; other names read req.headers[name].",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-18",
+          "question": "How is req.ip computed when the app is behind a proxy?",
+          "expected_files": [
+            "lib/request.js",
+            "lib/utils.js"
+          ],
+          "reference_answer": "req.ip returns proxyaddr(this, trust) using the compiled 'trust proxy fn'; req.ips lists all addresses from X-Forwarded-For that are trusted. compileTrust turns the 'trust proxy' setting (true, number of hops, IP list or function) into that function.",
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "ex-19",
+          "question": "How does req.protocol work behind a TLS-terminating proxy?",
+          "expected_files": [
+            "lib/request.js"
+          ],
+          "reference_answer": "req.protocol is 'https' if the socket is encrypted, else 'http'; if the trust proxy function trusts the remote address, the first value of X-Forwarded-Proto is used instead. req.secure is protocol === 'https'.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-20",
+          "question": "When is a request considered fresh?",
+          "expected_files": [
+            "lib/request.js"
+          ],
+          "reference_answer": "req.fresh is false unless the method is GET or HEAD and the response status is 2xx or 304; then it compares request and response headers (ETag / Last-Modified with If-None-Match / If-Modified-Since) using the fresh module.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-21",
+          "question": "How does compileETag create the ETag function?",
+          "expected_files": [
+            "lib/utils.js"
+          ],
+          "reference_answer": "compileETag returns the function itself if a function is given, a weak ETag generator for true or 'weak', a strong one for 'strong', nothing for false, and throws a TypeError for unknown values.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-22",
+          "question": "How does Express choose the query string parser?",
+          "expected_files": [
+            "lib/utils.js"
+          ],
+          "reference_answer": "compileQueryParser maps true/'simple' to node's querystring.parse, false to no parser, 'extended' to qs.parse with allowPrototypes, a custom function to itself, and throws for unknown values; the default setting is 'simple'.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-23",
+          "question": "How does req.range parse the Range header?",
+          "expected_files": [
+            "lib/request.js"
+          ],
+          "reference_answer": "req.range(size, options) reads the Range header and returns undefined when absent, otherwise the result of the range-parser module (-1 unsatisfiable, -2 malformed, or the list of ranges with a type).",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-24",
+          "question": "What does req.hostname return?",
+          "expected_files": [
+            "lib/request.js"
+          ],
+          "reference_answer": "req.hostname uses X-Forwarded-Host when the proxy is trusted (first value), otherwise the Host header, and strips the port (handling IPv6 literals in brackets).",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-25",
+          "question": "Where does Express's router come from?",
+          "expected_files": [
+            "lib/express.js",
+            "lib/application.js"
+          ],
+          "reference_answer": "Express 5 uses the separate 'router' package: application.js requires it to build the app's lazily created router, and express.js re-exports it as express.Router (along with Route).",
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "ex-26",
+          "question": "How do app.route and app.param work?",
+          "expected_files": [
+            "lib/application.js"
+          ],
+          "reference_answer": "app.route(path) returns this.router.route(path), a Route to chain method handlers on. app.param(name, fn) accepts a name or array of names and registers the callback on the router with router.param.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-27",
+          "question": "How are res.locals and app.locals set up?",
+          "expected_files": [
+            "lib/application.js",
+            "lib/response.js"
+          ],
+          "reference_answer": "app.locals is created in defaultConfiguration (Object.create(null)) with settings; app.handle creates res.locals for each request if missing; res.render merges res.locals into the options passed to app.render.",
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "ex-28",
+          "question": "How does res.vary work?",
+          "expected_files": [
+            "lib/response.js"
+          ],
+          "reference_answer": "res.vary(field) appends the field to the Vary header using the vary module and returns res.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-29",
+          "question": "In the auth example, how are users authenticated and pages restricted?",
+          "expected_files": [
+            "examples/auth/index.js"
+          ],
+          "reference_answer": "Passwords are hashed with pbkdf2-password; authenticate(name, pass, fn) looks the user up and compares the hash of the given password and stored salt with the stored hash; restrict is middleware that calls next() when req.session.user exists, otherwise sets an error message and redirects to /login. Sessions use express-session.",
+          "tags": [
+            "concept"
+          ]
+        },
+        {
+          "id": "ex-30",
+          "question": "How does the cookie-sessions example count visits?",
+          "expected_files": [
+            "examples/cookie-sessions/index.js"
+          ],
+          "reference_answer": "It adds cookie-session middleware with a secret, increments req.session.count on each request and sends the count back.",
+          "tags": [
+            "concept"
+          ]
+        },
+        {
+          "id": "ex-31",
+          "question": "How does the content-negotiation example answer in HTML, text or JSON?",
+          "expected_files": [
+            "examples/content-negotiation/index.js"
+          ],
+          "reference_answer": "The route calls res.format with html, text and json handlers that render the users list as an HTML list, plain text or JSON; a format() helper loads handler modules for the same purpose on other routes.",
+          "tags": [
+            "concept"
+          ]
+        },
+        {
+          "id": "ex-32",
+          "question": "How does the error-pages example render 404 and 500 pages?",
+          "expected_files": [
+            "examples/error-pages/index.js"
+          ],
+          "reference_answer": "Routes /404, /403 and /500 trigger errors; a final middleware without a matching route sets status 404 and uses res.format to render the 404 view, send JSON or text; the error-handling middleware (err, req, res, next) sets err.status or 500 and renders the 500 view.",
+          "tags": [
+            "concept"
+          ]
+        },
+        {
+          "id": "ex-33",
+          "question": "Which Node.js version does Express 5 require?",
+          "expected_files": [
+            "package.json"
+          ],
+          "reference_answer": "package.json's engines field requires node >= 18.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "ex-34",
+          "question": "What are the main modules of Express and what is each responsible for?",
+          "expected_files": [
+            "lib/express.js",
+            "lib/application.js",
+            "lib/request.js",
+            "lib/response.js"
+          ],
+          "reference_answer": "lib/express.js creates applications and exports helpers (Router, static, json, urlencoded, ...); lib/application.js is the app prototype (settings, use, route, render, listen, handle); lib/request.js and lib/response.js extend Node's IncomingMessage and ServerResponse with helpers like req.get/req.ip and res.send/res.json; lib/view.js finds and renders templates; lib/utils.js has small helpers (etag, query parser, trust proxy compilation).",
+          "tags": [
+            "architecture",
+            "multi_file"
+          ]
+        }
+      ]
+    },
+    {
+      "repo_url": "https://github.com/pallets/flask",
+      "ref": "3.1.3",
+      "notes": "Pinned to 3.1.3; ground truth checked against that tag.",
+      "questions": [
+        {
+          "id": "fl-01",
+          "question": "What does Flask.wsgi_app do for each request?",
+          "expected_files": [
+            "src/flask/app.py"
+          ],
+          "reference_answer": "wsgi_app creates a request context with request_context(environ), pushes it, calls full_dispatch_request, handles exceptions with handle_exception (re-raising if needed), returns response(environ, start_response), and finally pops the context (which runs teardown functions).",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-02",
+          "question": "How does Flask dispatch a request to the view function?",
+          "expected_files": [
+            "src/flask/app.py"
+          ],
+          "reference_answer": "full_dispatch_request sends request_started, runs preprocess_request, calls dispatch_request when no before-request function returned a value, handles user exceptions, and passes the result through finalize_request (make_response, process_response, request_finished). dispatch_request looks up the matched endpoint, answers automatic OPTIONS, and calls the view with the URL arguments.",
+          "tags": [
+            "concept"
+          ]
+        },
+        {
+          "id": "fl-03",
+          "question": "How does the @app.route decorator register a URL rule?",
+          "expected_files": [
+            "src/flask/sansio/scaffold.py",
+            "src/flask/sansio/app.py"
+          ],
+          "reference_answer": "Scaffold.route(rule, **options) returns a decorator that pops 'endpoint' and calls self.add_url_rule(rule, endpoint, f, **options). App.add_url_rule defaults the endpoint to the function name, works out the methods (adding OPTIONS automatically), creates a url_rule_class Rule, adds it to url_map and stores the view in view_functions, raising if an endpoint is mapped to two functions.",
+          "tags": [
+            "identifier",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "fl-04",
+          "question": "How are before_request and after_request functions run?",
+          "expected_files": [
+            "src/flask/app.py",
+            "src/flask/sansio/scaffold.py"
+          ],
+          "reference_answer": "The before_request/after_request decorators in Scaffold append functions per blueprint name. preprocess_request runs url_value_preprocessors and before_request_funcs for the app and the request's blueprints and stops at the first non-None return value; process_response runs after_this_request callbacks and after_request_funcs in reverse order, then saves the session.",
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "fl-05",
+          "question": "How does Flask handle errors and registered error handlers?",
+          "expected_files": [
+            "src/flask/app.py",
+            "src/flask/sansio/scaffold.py"
+          ],
+          "reference_answer": "errorhandler/register_error_handler store handlers by code or exception class. handle_user_exception sends HTTPExceptions to handle_http_exception and otherwise finds a handler with _find_error_handler, re-raising if none. handle_http_exception skips code-less exceptions and RoutingExceptions, then calls the matching handler or returns the exception. handle_exception (unhandled errors) logs the error, sends got_request_exception and returns an InternalServerError (500) handled by a 500 handler if registered, or re-raises when PROPAGATE_EXCEPTIONS.",
+          "tags": [
+            "concept",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "fl-06",
+          "question": "How does registering a blueprint work?",
+          "expected_files": [
+            "src/flask/sansio/app.py",
+            "src/flask/sansio/blueprints.py"
+          ],
+          "reference_answer": "App.register_blueprint calls blueprint.register(self, options). Blueprint.register computes the name (with name_prefix), refuses duplicate names, records itself in app.blueprints, registers the static route if it has a static folder, merges its error handlers, view functions and request functions into the app, runs every deferred function recorded by the blueprint with a BlueprintSetupState (url_prefix, subdomain), and registers nested blueprints.",
+          "tags": [
+            "identifier",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "fl-07",
+          "question": "How does the application context work?",
+          "expected_files": [
+            "src/flask/ctx.py"
+          ],
+          "reference_answer": "AppContext holds the app, a URL adapter and g (an _AppCtxGlobals). push() sets the _cv_app context variable and sends appcontext_pushed; pop() runs do_teardown_appcontext, resets the context variable and sends appcontext_popped. It is also a context manager.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-08",
+          "question": "What does the request context do when it is pushed?",
+          "expected_files": [
+            "src/flask/ctx.py"
+          ],
+          "reference_answer": "RequestContext.push pushes an AppContext if none is active for this app, sets the _cv_request context variable, opens the session with the app's session_interface (falling back to a null session) and matches the URL (match_request), storing routing exceptions for later. pop runs teardown_request functions, closes the request and pops the app context it created.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-09",
+          "question": "How are current_app, g, request and session made available globally?",
+          "expected_files": [
+            "src/flask/globals.py"
+          ],
+          "reference_answer": "globals.py defines two ContextVars, _cv_app and _cv_request, and LocalProxy objects over them: current_app and g read from the app context, request and session from the request context; using them without an active context raises a RuntimeError with an explanatory message.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-10",
+          "question": "How does Flask's default session store its data?",
+          "expected_files": [
+            "src/flask/sessions.py"
+          ],
+          "reference_answer": "SecureCookieSessionInterface stores the session in a cookie signed (not encrypted) with itsdangerous URLSafeTimedSerializer using the app's SECRET_KEY, salt 'cookie-session', SHA-1 HMAC and the TaggedJSONSerializer. open_session loads it (returns an empty session on a bad signature) and save_session writes or deletes the cookie when the session was modified.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-11",
+          "question": "How are the session cookie's lifetime and SameSite attribute decided?",
+          "expected_files": [
+            "src/flask/sessions.py",
+            "src/flask/app.py"
+          ],
+          "reference_answer": "get_expiration_time returns now + app.permanent_session_lifetime for permanent sessions (PERMANENT_SESSION_LIFETIME, 31 days by default), otherwise None (browser session). get_cookie_samesite returns SESSION_COOKIE_SAMESITE (None by default); the other cookie flags come from SESSION_COOKIE_* settings.",
+          "tags": [
+            "identifier",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "fl-12",
+          "question": "What are the different ways to load configuration into app.config?",
+          "expected_files": [
+            "src/flask/config.py"
+          ],
+          "reference_answer": "Config (a dict) offers from_object (upper-case attributes of an object or import string), from_pyfile (executes a Python file), from_envvar (file path from an environment variable), from_file (any loader such as json.load or tomllib.load), from_mapping, and from_prefixed_env.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-13",
+          "question": "How does Config.from_prefixed_env load settings from environment variables?",
+          "expected_files": [
+            "src/flask/config.py"
+          ],
+          "reference_answer": "It reads every environment variable starting with the prefix (FLASK_ by default), strips the prefix, tries to parse the value with a loads function (json.loads by default) falling back to the string, and uses double underscores to set nested dictionary keys.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-14",
+          "question": "How does url_for build URLs?",
+          "expected_files": [
+            "src/flask/app.py",
+            "src/flask/helpers.py"
+          ],
+          "reference_answer": "helpers.url_for calls current_app.url_for. Flask.url_for uses the request's URL adapter (or the app context's), resolves relative '.endpoint' names against the current blueprint, injects url_defaults, builds the URL with adapter.build (forced external outside requests or with _external), adds _anchor, and lets handle_url_build_error deal with build errors.",
+          "tags": [
+            "identifier",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "fl-15",
+          "question": "How do flash and get_flashed_messages work?",
+          "expected_files": [
+            "src/flask/helpers.py"
+          ],
+          "reference_answer": "flash(message, category) appends (category, message) to session['_flashes'] and sends message_flashed. get_flashed_messages pops the list from the session once per request (caching it on the request context), optionally with categories and filtered by category.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-16",
+          "question": "How do send_file and send_from_directory work?",
+          "expected_files": [
+            "src/flask/helpers.py"
+          ],
+          "reference_answer": "Both wrap werkzeug.utils: send_file passes the request environ, the app's USE_X_SENDFILE, response class and get_send_file_max_age to werkzeug's send_file; send_from_directory safely joins the path to the directory (blocking paths outside it) using werkzeug's send_from_directory.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-17",
+          "question": "How does render_template find and render a template?",
+          "expected_files": [
+            "src/flask/templating.py"
+          ],
+          "reference_answer": "render_template gets the app's jinja_env, loads the template with get_or_select_template, and _render updates the context with context processors, sends before_render_template, renders and sends template_rendered. DispatchingJinjaLoader looks templates up in the app's loader and then every blueprint's loader (with debugging explanations if enabled).",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-18",
+          "question": "How does Flask's JSON provider serialize dates, UUIDs and dataclasses?",
+          "expected_files": [
+            "src/flask/json/provider.py"
+          ],
+          "reference_answer": "DefaultJSONProvider uses _default as json.dumps' default: dates become HTTP date strings (http_date), Decimal and UUID become strings, dataclasses become dicts via dataclasses.asdict, and objects with __html__ use it; anything else raises TypeError.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-19",
+          "question": "What does the tagged JSON serializer do?",
+          "expected_files": [
+            "src/flask/json/tag.py"
+          ],
+          "reference_answer": "TaggedJSONSerializer makes non-JSON types (tuples, bytes, Markup, UUID, datetime, dicts with a tag-like key) survive a JSON round trip in the session by tagging them as {' t': ...}, {' b': base64}, etc. Each JSONTag subclass has a key, check, to_json and to_python; register adds custom tags.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-20",
+          "question": "How does jsonify build a response?",
+          "expected_files": [
+            "src/flask/json/__init__.py",
+            "src/flask/json/provider.py"
+          ],
+          "reference_answer": "jsonify(*args, **kwargs) calls current_app.json.response(...), i.e. the DefaultJSONProvider's response method, which serializes the data (pretty-printed in debug mode) and returns a Response with mimetype application/json.",
+          "tags": [
+            "identifier",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "fl-21",
+          "question": "How does the flask command find the application to run?",
+          "expected_files": [
+            "src/flask/cli.py"
+          ],
+          "reference_answer": "ScriptInfo uses --app / FLASK_APP: prepare_import adds the path to sys.path and gets the module name, locate_app imports the module and either finds an app by name or factory call (find_app_by_string) or uses find_best_app, which looks for an 'app' or 'application' attribute, a single Flask instance, or a create_app / make_app factory.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-22",
+          "question": "What does `flask run` do?",
+          "expected_files": [
+            "src/flask/cli.py"
+          ],
+          "reference_answer": "run_command (the 'run' click command) loads the app, handles --host, --port, --reload, --debugger, --cert and extra files, shows the development-server warning, and starts werkzeug's run_simple with the app.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-23",
+          "question": "What does Flask's test client add to Werkzeug's?",
+          "expected_files": [
+            "src/flask/testing.py",
+            "src/flask/app.py"
+          ],
+          "reference_answer": "app.test_client returns FlaskClient (test_client_class), which builds requests with EnvironBuilder using the app's config, preserves contexts within a with-block, and offers session_transaction() to read and modify the session between requests.",
+          "tags": [
+            "identifier",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "fl-24",
+          "question": "How does test_cli_runner work?",
+          "expected_files": [
+            "src/flask/testing.py",
+            "src/flask/app.py"
+          ],
+          "reference_answer": "app.test_cli_runner returns FlaskCliRunner, a click CliRunner whose invoke() uses the app's cli group by default and passes a ScriptInfo that loads this app.",
+          "tags": [
+            "identifier",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "fl-25",
+          "question": "How do class-based views work in Flask?",
+          "expected_files": [
+            "src/flask/views.py"
+          ],
+          "reference_answer": "View subclasses implement dispatch_request; as_view(name, ...) creates a view function that instantiates the class (once, or per request unless init_every_request is False) and calls dispatch_request, copying methods, decorators and provide_automatic_options. MethodView sets methods from the defined get/post/... methods and dispatches to the method named after the HTTP verb.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-26",
+          "question": "Which signals does Flask define?",
+          "expected_files": [
+            "src/flask/signals.py"
+          ],
+          "reference_answer": "signals.py creates a blinker Namespace and defines template_rendered, before_render_template, request_started, request_finished, request_tearing_down, got_request_exception, appcontext_tearing_down, appcontext_pushed, appcontext_popped and message_flashed.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-27",
+          "question": "How does Flask's Request limit the size of uploads and forms?",
+          "expected_files": [
+            "src/flask/wrappers.py"
+          ],
+          "reference_answer": "Request has max_content_length, max_form_memory_size and max_form_parts properties: a per-request override if set, otherwise MAX_CONTENT_LENGTH, MAX_FORM_MEMORY_SIZE and MAX_FORM_PARTS from the app config.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-28",
+          "question": "How are view return values converted into a Response?",
+          "expected_files": [
+            "src/flask/app.py"
+          ],
+          "reference_answer": "Flask.make_response unpacks tuples (body, status, headers), raises TypeError for None, wraps str/bytes/iterators in response_class, turns dicts and lists into JSON with self.json.response, accepts Response objects or WSGI callables (force_type), and then applies status and headers.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-29",
+          "question": "How does Flask set up logging?",
+          "expected_files": [
+            "src/flask/logging.py"
+          ],
+          "reference_answer": "create_logger gets the logger named after the app, sets DEBUG level in debug mode when no level is set, and adds default_handler — a StreamHandler writing to wsgi_errors_stream (the request's wsgi.errors or stderr) — unless has_level_handler finds a handler already.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-30",
+          "question": "What is the sansio package in Flask for?",
+          "expected_files": [
+            "src/flask/sansio/README.md",
+            "src/flask/sansio/app.py"
+          ],
+          "reference_answer": "sansio holds the parts of Flask that do no IO and don't use the Flask globals (App, Blueprint, Scaffold), so alternative implementations like Quart can share them; flask.app.Flask builds the WSGI/IO parts on top of sansio.app.App.",
+          "tags": [
+            "architecture",
+            "multi_file"
+          ]
+        },
+        {
+          "id": "fl-31",
+          "question": "What does stream_with_context do?",
+          "expected_files": [
+            "src/flask/helpers.py"
+          ],
+          "reference_answer": "stream_with_context wraps a generator (or works as a decorator) so it runs inside the request context that was active when the response started, keeping request and session available while streaming.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-32",
+          "question": "How are static files served by a Flask app?",
+          "expected_files": [
+            "src/flask/app.py"
+          ],
+          "reference_answer": "If the app has a static_folder, Flask registers a '<static_url_path>/<path:filename>' rule for the 'static' endpoint; send_static_file serves the file with send_from_directory and the max age from get_send_file_max_age (SEND_FILE_MAX_AGE_DEFAULT).",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-33",
+          "question": "What debugging helpers does Flask provide?",
+          "expected_files": [
+            "src/flask/debughelpers.py"
+          ],
+          "reference_answer": "debughelpers.py has DebugFilesKeyError (explains a missing file upload because of the form's enctype), FormDataRoutingRedirect (explains form data lost on a redirect to a slash URL), attach_enctype_error_multidict and explain_template_loading_attempts (logs every loader tried when EXPLAIN_TEMPLATE_LOADING is on).",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-34",
+          "question": "What does app.run do and why shouldn't it be used in production?",
+          "expected_files": [
+            "src/flask/app.py"
+          ],
+          "reference_answer": "app.run starts the Werkzeug development server with run_simple, applying debug and SERVER_NAME defaults, and does nothing when called from the flask CLI (FLASK_RUN_FROM_CLI). The docstring warns it is not meant to meet production security and performance requirements.",
+          "tags": [
+            "identifier"
+          ]
+        },
+        {
+          "id": "fl-35",
+          "question": "How does the tutorial app (flaskr) connect to its database?",
+          "expected_files": [
+            "examples/tutorial/flaskr/db.py"
+          ],
+          "reference_answer": "get_db opens a sqlite3 connection to the DATABASE config path once per request and stores it in g with row_factory sqlite3.Row; close_db closes it on app-context teardown; init_db runs schema.sql; init-db is a click command registered with init_app.",
+          "tags": [
+            "concept"
+          ]
+        },
+        {
+          "id": "fl-36",
+          "question": "What are the main components of Flask and how do they fit together?",
+          "expected_files": [
+            "src/flask/app.py",
+            "src/flask/ctx.py",
+            "src/flask/globals.py",
+            "src/flask/sansio/app.py"
+          ],
+          "reference_answer": "Flask (app.py) is the WSGI application built on sansio App/Scaffold (routing, config, blueprints); ctx.py's AppContext and RequestContext are pushed per request and exposed through the context-variable proxies in globals.py (current_app, g, request, session); sessions, templating, json, cli, testing and helpers provide the rest.",
+          "tags": [
+            "architecture",
+            "multi_file"
+          ]
         }
       ]
     }

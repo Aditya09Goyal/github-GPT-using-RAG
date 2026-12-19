@@ -1,45 +1,31 @@
 import threading
 import time
+from dataclasses import dataclass, field
 
 from langchain_postgres import PGVector
 from langchain_core.documents import Document
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 from app.core.config import settings
+from app.core.db import engine
 from app.core.logging import get_logger
-from app.services.embeddings import get_embedding_model
-from app.services.chunker import Chunk
+from app.core.model_defaults import LEGACY_EMBEDDING_MODEL
+from app.services.embeddings import embedding_dim, get_embedding_model
+from app.services.chunker import CHUNKER_VERSION, Chunk
 
 logger = get_logger(__name__)
 
-EMBEDDING_DIM = 384  # all-MiniLM-L6-v2 output size
+EMBEDDING_DIM = embedding_dim()  # e.g. 384 for snowflake-arctic-embed-xs (read from fastembed, no download)
 
-
-def _sqlalchemy_url(url: str) -> str:
-    """
-    Neon gives a URL starting with postgresql:// (or postgres://).
-    SQLAlchemy needs to be told to use the psycopg (v3) driver.
-    """
-    for prefix in ("postgresql+psycopg://", "postgresql://", "postgres://"):
-        if url.startswith(prefix):
-            return "postgresql+psycopg://" + url[len(prefix) :]
-    return url
-
-
-# One shared connection pool for the whole app.
-# pool_pre_ping: Neon suspends idle databases, so check a connection is alive before using it.
-_engine = create_engine(
-    _sqlalchemy_url(settings.database_url),
-    pool_pre_ping=True,
-    pool_size=5,
-    max_overflow=5,
-)
-
+_engine = engine  # kept under its old name for existing imports / tests
 
 # Building a PGVector runs CREATE EXTENSION + create tables + create collection against the DB,
 # so it is built once per collection and reused (was 2-3 times per question before).
 _stores: dict[str, PGVector] = {}
-_overviews: dict[str, Document | None] = {}
+# Overview chunks cached for a short time only: with several processes, another one may have
+# re-indexed the repo, and this process can't see that happen.
+OVERVIEW_CACHE_SECONDS = 60
+_overviews: dict[str, tuple[Document | None, float]] = {}
 _cache_lock = threading.Lock()
 
 OVERVIEW_SOURCE = "__overview__"
@@ -78,11 +64,31 @@ def _forget(*names: str) -> None:
             _overviews.pop(n, None)
 
 
-def get_vectorstore(collection_name: str) -> PGVector:
+def collection_metadata(commit_sha: str | None = None, ref: str | None = None) -> dict:
+    """
+    Saved on the collection when it is created: what built this index. A repo whose model or chunker
+    differs from the current ones can't be searched with the current model / reused by incremental
+    re-indexing — it gets fully re-indexed instead.
+    """
+    return {
+        "embedding_model": settings.embedding_model_name,
+        "chunker_version": CHUNKER_VERSION,
+        "commit_sha": commit_sha,
+        "ref": ref,
+    }
+
+
+def is_current_model(model: str | None) -> bool:
+    """model = a collection's recorded embedding model (None = indexed before it was recorded)."""
+    return (model or LEGACY_EMBEDDING_MODEL).lower() == settings.embedding_model_name.lower()
+
+
+def get_vectorstore(collection_name: str, metadata: dict | None = None) -> PGVector:
     """
     Returns a pgvector-backed store for one repo (cached per collection).
     All repos live in the same two tables (langchain_pg_collection, langchain_pg_embedding);
-    collection_name keeps each repo's chunks separate.
+    collection_name keeps each repo's chunks separate. `metadata` is only used when the
+    collection doesn't exist yet.
     """
     store = _stores.get(collection_name)
     if store is None:
@@ -95,6 +101,7 @@ def get_vectorstore(collection_name: str) -> PGVector:
                     connection=_engine,
                     embedding_length=EMBEDDING_DIM,
                     use_jsonb=True,
+                    collection_metadata=metadata or collection_metadata(),
                 )
                 _stores[collection_name] = store
     return store
@@ -103,10 +110,11 @@ def get_vectorstore(collection_name: str) -> PGVector:
 def get_overview_doc(collection_name: str) -> Document | None:
     """
     The repo overview chunk, fetched with one plain SQL query (no embedding, no vector search)
-    and cached in memory. Repos indexed before the overview existed return None.
+    and cached in memory for a minute. Repos indexed before the overview existed return None.
     """
-    if collection_name in _overviews:
-        return _overviews[collection_name]
+    hit = _overviews.get(collection_name)
+    if hit and time.monotonic() - hit[1] < OVERVIEW_CACHE_SECONDS:
+        return hit[0]
     query = text(
         """
         SELECT e.document, e.cmetadata
@@ -120,7 +128,7 @@ def get_overview_doc(collection_name: str) -> Document | None:
         row = conn.execute(query, {"name": collection_name, "source": OVERVIEW_SOURCE}).first()
     doc = Document(page_content=row[0], metadata=dict(row[1] or {})) if row else None
     with _cache_lock:
-        _overviews[collection_name] = doc
+        _overviews[collection_name] = (doc, time.monotonic())
     return doc
 
 
@@ -307,11 +315,17 @@ def chunk_metadata(chunk: Chunk) -> dict:
     if chunk.start_line is not None and chunk.end_line is not None:
         meta["start_line"] = chunk.start_line
         meta["end_line"] = chunk.end_line
+    if chunk.file_hash:
+        meta["file_hash"] = chunk.file_hash
+    if chunk.scope:
+        meta["scope"] = chunk.scope
+    if chunk.symbols:
+        meta["symbols"] = chunk.symbols
     return meta
 
 
 def add_chunks_to_store(
-    chunks: list[Chunk], collection_name: str, on_progress=None
+    chunks: list[Chunk], collection_name: str, on_progress=None, metadata: dict | None = None
 ) -> None:
     """
     Embeds and stores chunks in small batches.
@@ -322,12 +336,13 @@ def add_chunks_to_store(
         logger.warning("No chunks to add — skipping.")
         return
 
-    store = get_vectorstore(collection_name)
+    store = get_vectorstore(collection_name, metadata)
     batch = settings.embed_batch_size
     # On a brand-new database the embeddings table was only just created by get_vectorstore,
     # so the startup migration couldn't add the full-text column yet.
     ensure_hybrid_search_schema()
 
+    log_truncation(chunks)
     logger.info(f"Adding {len(chunks)} chunks to collection '{collection_name}'")
     for i in range(0, len(chunks), batch):
         part = chunks[i : i + batch]
@@ -388,3 +403,130 @@ def collection_exists(collection_name: str) -> bool:
     except Exception:
         # Tables don't exist yet (fresh database) → nothing has been indexed.
         return False
+
+def log_truncation(chunks: list[Chunk]) -> int:
+    """
+    Logs how many chunks are longer than the embedding model reads (their tail is never embedded,
+    so search can't find what's written there). Returns that count. Diagnostic only — never raises.
+    """
+    try:
+        model = get_embedding_model()
+        over, limit = model.count_over_limit([c.text for c in chunks])
+    except Exception:  # noqa: BLE001
+        return 0
+    if limit is not None:
+        level = logger.warning if chunks and over / len(chunks) > 0.05 else logger.info
+        level(f"Embedding window: {over} of {len(chunks)} chunks exceed {limit} tokens (their tail is not embedded)")
+    return over
+
+
+def ensure_tmp_collection(collection_name: str, metadata: dict) -> None:
+    """Creates an empty collection with this metadata (building the PGVector creates it)."""
+    get_vectorstore(collection_name, metadata)
+
+
+@dataclass
+class IndexInfo:
+    """What an existing index of a repo was built with, and which files (by content hash) it holds."""
+
+    embedding_model: str
+    chunker_version: int
+    commit_sha: str | None
+    ref: str | None
+    files: dict[str, str | None] = field(default_factory=dict)  # path → file hash (None = unknown)
+    chunk_counts: dict[str, int] = field(default_factory=dict)  # path → number of chunks
+
+    @property
+    def reusable(self) -> bool:
+        """Chunks can be copied into a new index only if the same model and chunker made them."""
+        return (
+            is_current_model(self.embedding_model)
+            and self.chunker_version == CHUNKER_VERSION
+            and all(h for h in self.files.values())
+        )
+
+
+def index_info(collection_name: str) -> IndexInfo | None:
+    """None when the repo isn't indexed (or the tables don't exist yet)."""
+    try:
+        with _engine.connect() as conn:
+            coll = conn.execute(
+                text("SELECT uuid, cmetadata FROM langchain_pg_collection WHERE name = :name"),
+                {"name": collection_name},
+            ).first()
+            if coll is None:
+                return None
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT e.cmetadata->>'source', e.cmetadata->>'file_hash', count(*)
+                    FROM langchain_pg_embedding e
+                    WHERE e.collection_id = :uuid AND e.cmetadata->>'source' IS DISTINCT FROM :overview
+                    GROUP BY 1, 2
+                    """
+                ),
+                {"uuid": coll[0], "overview": OVERVIEW_SOURCE},
+            ).all()
+    except Exception:  # noqa: BLE001 — fresh database: nothing indexed
+        logger.debug("index_info: tables not ready", exc_info=True)
+        return None
+    meta = coll[1] or {}
+    info = IndexInfo(
+        embedding_model=meta.get("embedding_model") or LEGACY_EMBEDDING_MODEL,
+        chunker_version=int(meta.get("chunker_version") or 1),
+        commit_sha=meta.get("commit_sha"),
+        ref=meta.get("ref"),
+    )
+    for path, digest, count in rows:
+        if path in info.files and info.files[path] != digest:
+            info.files[path] = None  # two hashes for one file → don't trust it
+        else:
+            info.files[path] = digest
+        info.chunk_counts[path] = info.chunk_counts.get(path, 0) + int(count)
+    return info
+
+
+def copy_chunks(src: str, dst: str, paths: list[str]) -> int:
+    """
+    Copies the chunks (text, metadata AND embedding) of these files from collection src to dst,
+    so unchanged files are never embedded again. Returns how many chunks were copied.
+    """
+    if not paths:
+        return 0
+    with _engine.begin() as conn:
+        result = conn.execute(
+            text(
+                """
+                INSERT INTO langchain_pg_embedding (id, collection_id, embedding, document, cmetadata)
+                SELECT gen_random_uuid()::text,
+                       (SELECT uuid FROM langchain_pg_collection WHERE name = :dst),
+                       e.embedding, e.document, e.cmetadata
+                FROM langchain_pg_embedding e
+                JOIN langchain_pg_collection c ON c.uuid = e.collection_id
+                WHERE c.name = :src AND e.cmetadata->>'source' = ANY(:paths)
+                """
+            ),
+            {"src": src, "dst": dst, "paths": list(paths)},
+        )
+        return result.rowcount or 0
+
+
+def check_embedding_dimension() -> None:
+    """
+    The vector column has a fixed size. If EMBEDDING_MODEL_NAME was changed to a model with another
+    size, inserts and searches would fail on every request — refuse to start with a clear message instead.
+    """
+    with _engine.connect() as conn:
+        dims = conn.execute(
+            text(
+                """
+                SELECT atttypmod FROM pg_attribute
+                WHERE attrelid = to_regclass('langchain_pg_embedding') AND attname = 'embedding' AND NOT attisdropped
+                """
+            )
+        ).scalar()
+    if dims and dims > 0 and dims != EMBEDDING_DIM:
+        raise RuntimeError(
+            f"The database stores {dims}-dimension vectors, but {settings.embedding_model_name} makes "
+            f"{EMBEDDING_DIM}-dimension ones. Pick a {dims}-dimension model, or use a fresh database."
+        )

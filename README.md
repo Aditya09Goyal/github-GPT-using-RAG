@@ -3,7 +3,7 @@
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:26215C,50:534AB7,100:D85A30&height=230&section=header&text=GitHub-GPT&fontSize=68&fontColor=ffffff&animation=fadeIn&fontAlignY=36&desc=Chat%20with%20any%20GitHub%20repository%20%E2%80%94%20answers%20grounded%20in%20real%20code&descAlignY=58&descSize=17" width="100%" alt="GitHub-GPT banner"/>
 
 <a href="https://github-gpt-using-rag.vercel.app">
-<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=500&size=20&duration=3000&pause=900&color=7F77DD&center=true&vCenter=true&width=760&lines=Hybrid+search+(full-text+%2B+vector)+fused+with+RRF;Answers+cite+the+exact+lines+they+used+%5B1%5D+%5B2%5D;Every+citation+pinned+to+the+indexed+commit;Runs+on+a+512+MB+free-tier+server" alt="Typing summary"/>
+<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=500&size=20&duration=3000&pause=900&color=7F77DD&center=true&vCenter=true&width=760&lines=Hybrid+search+(full-text+%2B+vector)+fused+with+RRF;Syntax-tree+chunks+%C2%B7+any+branch%2C+tag+or+commit;Answers+cite+the+exact+lines+they+used+%5B1%5D+%5B2%5D;Runs+on+a+512+MB+free-tier+server" alt="Typing summary"/>
 </a>
 
 <br/>
@@ -22,7 +22,7 @@
 <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript"/>
 <img src="https://img.shields.io/badge/Tailwind-3-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind"/>
 <img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"/>
-<img src="https://img.shields.io/badge/tests-46-1D9E75?style=flat-square&logo=pytest&logoColor=white" alt="46 tests"/>
+<img src="https://img.shields.io/badge/tests-149-1D9E75?style=flat-square&logo=pytest&logoColor=white" alt="149 tests"/>
 
 <br/><br/>
 
@@ -40,25 +40,25 @@
 
 <table>
 <tr>
-<td align="center"><img src="https://img.shields.io/badge/15-languages_chunked-534AB7?style=for-the-badge" alt="15 languages"/></td>
+<td align="center"><img src="https://img.shields.io/badge/11-tree--sitter_grammars-534AB7?style=for-the-badge" alt="11 tree-sitter grammars"/></td>
 <td align="center"><img src="https://img.shields.io/badge/384-dim_embeddings-534AB7?style=for-the-badge" alt="384 dimensions"/></td>
 <td align="center"><img src="https://img.shields.io/badge/2-search_signals_fused-534AB7?style=for-the-badge" alt="2 search signals"/></td>
 </tr>
 <tr>
 <td align="center"><img src="https://img.shields.io/badge/8%2C000-chunks_per_repo-D85A30?style=for-the-badge" alt="8000 chunks"/></td>
-<td align="center"><img src="https://img.shields.io/badge/~420_MB-peak_RAM-D85A30?style=for-the-badge" alt="420 MB peak RAM"/></td>
+<td align="center"><img src="https://img.shields.io/badge/~400_MB-peak_RAM-D85A30?style=for-the-badge" alt="400 MB peak RAM"/></td>
 <td align="center"><img src="https://img.shields.io/badge/₹0-monthly_cost-D85A30?style=for-the-badge" alt="zero cost"/></td>
 </tr>
 <tr>
-<td align="center"><img src="https://img.shields.io/badge/46-automated_tests-1D9E75?style=for-the-badge" alt="46 tests"/></td>
-<td align="center"><img src="https://img.shields.io/badge/28-eval_questions-1D9E75?style=for-the-badge" alt="28 eval questions"/></td>
+<td align="center"><img src="https://img.shields.io/badge/149-automated_tests-1D9E75?style=for-the-badge" alt="149 tests"/></td>
+<td align="center"><img src="https://img.shields.io/badge/134-eval_questions_·_4_repos-1D9E75?style=for-the-badge" alt="134 eval questions on 4 repos"/></td>
 <td align="center"><img src="https://img.shields.io/badge/5%2F5-identifier_queries_rank_1-1D9E75?style=for-the-badge" alt="5 of 5 identifier queries rank 1"/></td>
 </tr>
 </table>
 
 </div>
 
-> **TL;DR** — Paste a public GitHub URL, GitHub-GPT clones it, splits the code at function/class boundaries, embeds it into Postgres + pgvector and answers questions with **hybrid search** (keyword + meaning, fused with Reciprocal Rank Fusion). Every answer cites **only the chunks it actually used**, with **line ranges pinned to the exact commit** that was indexed. Built to run entirely on free tiers (Render 512 MB, Neon, Groq, Vercel).
+> **TL;DR** — Paste a public GitHub URL (optionally a branch, tag or commit), GitHub-GPT clones it, splits the code along its **syntax tree** (tree-sitter), embeds it into Postgres + pgvector and answers questions with **hybrid search** (keyword + meaning, fused with Reciprocal Rank Fusion), optionally re-ranked by a cross-encoder. Every answer cites **only the chunks it actually used**, with **line ranges pinned to the exact commit** that was indexed. Re-indexing embeds **only the files that changed**. Built to run entirely on free tiers (Render 512 MB, Neon, Groq, Vercel).
 
 <div align="center">
 <img width="959" alt="GitHub-GPT chat" src="https://github.com/user-attachments/assets/2ad6c2a1-13d0-43af-ad5d-bc9400100deb" />
@@ -104,7 +104,11 @@ flowchart LR
 | Sources shown | always the top **8** retrieved | **only the chunks the answer cited** (fallback to all if the model cites none) |
 | Off-topic question | **8** random chunks sent to the LLM | **0** chunks — the model says it isn't in the repo |
 | Citation links | `HEAD` (drift after any commit) | the **exact indexed commit SHA** |
-| Queued indexing jobs | each blocked one of FastAPI's **40** pool threads → ~40 queued repos could freeze the API | waiting jobs use **0** threads (queue + 1 worker), queue capped at **20** |
+| Indexing jobs | in-memory queue: lost on restart, one process only | **Postgres table** with heartbeats: survive restarts, crashed jobs retried once, any number of workers (advisory-lock claims) |
+| Re-index after a new commit | everything re-embedded | **only changed files** embedded; unchanged chunks copied in SQL; same commit → nothing to do |
+| Chunk boundaries | character splitter (functions cut mid-body) | **tree-sitter** syntax tree: whole functions / classes, with `in class X` scope and symbol names |
+| Login token | JWT in `localStorage` (readable by any XSS), no logout on the server | **HttpOnly cookie** + CSRF header, sign-out revokes every token (token version) |
+| Abuse | no limits | **per-user rate limits** (slowapi), 256 KB body cap, 4,000-char questions |
 | Stuck `git clone` | no timeout | killed after **120 s** |
 | GitHub API budget | **60** req/h unauthenticated | **5,000** req/h with a free token |
 | Lockfile noise | `package-lock.json` was **~75 %** of a JS repo's chunks | lockfiles, minified and > 200 KB files skipped |
@@ -122,9 +126,9 @@ flowchart LR
     U(("User")):::user --> FE["React 18 + Vite<br/>Vercel"]:::fe
     FE -- "OAuth redirect" --> GH["GitHub OAuth"]:::ext
     GH -- "code" --> BE
-    FE -- "Bearer JWT<br/>/repos · /chat/stream (SSE)" --> BE["FastAPI<br/>Render · Docker · 512 MB"]:::be
+    FE -- "same-origin /api/* (Vercel rewrite)<br/>HttpOnly cookie · /repos · /chat/stream (SSE)" --> BE["FastAPI + index worker<br/>Render · Docker · 512 MB"]:::be
     BE -- "git clone + REST API" --> GHR[("GitHub")]:::ext
-    BE -- "vectors · full-text · user_repos" --> DB[("Neon Postgres<br/>+ pgvector")]:::db
+    BE -- "vectors · full-text · users · job queue" --> DB[("Neon Postgres<br/>+ pgvector")]:::db
     BE -- "prompt + numbered context" --> LLM["Groq<br/>gpt-oss-120b / 20b"]:::ext
     FE -- "file view at indexed commit" --> RAW["raw.githubusercontent.com"]:::ext
     classDef user fill:#F1EFE8,stroke:#888780,color:#2C2C2A
@@ -138,15 +142,17 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    A["POST /repos<br/>server derives name: owner-repo-hash"]:::step --> Q{{"Queue ≤ 20<br/>1 worker thread"}}:::gate
+    A["POST /repos (+ optional ref)<br/>server derives name: owner-repo[-ref]-hash"]:::step --> Q{{"Postgres job queue ≤ 20<br/>heartbeats · 1 job at a time"}}:::gate
     Q --> S{"Size check via GitHub API<br/>fails closed, ≤ 150 MB"}:::gate
-    S -->|ok| C["Shallow clone<br/>--depth 1 · 120 s timeout"]:::step
+    S -->|ok| C["Shallow clone of the branch / tag / commit<br/>--depth 1 · 120 s timeout"]:::step
     S -->|unknown or too big| X["Job failed<br/>clear message"]:::fail
-    C --> SHA["Record commit SHA"]:::step
-    SHA --> F["Filter files<br/>29 extensions · skip symlinks<br/>skip lockfiles · ≤ 200 KB"]:::step
-    F --> K["Code-aware chunks<br/>1000 chars / 200 overlap<br/>+ line ranges + File: path"]:::step
+    C --> SHA{"Same commit already indexed?"}:::gate
+    SHA -->|yes| D["Done — nothing to embed"]:::step
+    SHA -->|no| F["Filter files<br/>33 extensions + notebooks · skip symlinks<br/>skip lockfiles · ≤ 200 KB"]:::step
+    F --> H["sha256 per file<br/>unchanged → copy old chunks in SQL"]:::step
+    H --> K["Changed files → tree-sitter chunks<br/>whole functions / classes · ≤ 1000 chars<br/>+ line ranges + File: path · in scope"]:::step
     K --> O["+ overview chunk<br/>description · contributors · file tree"]:::step
-    O --> E["Embed in batches of 64<br/>MiniLM-L6-v2 · 384-dim · ONNX"]:::step
+    O --> E["Embed in batches of 64<br/>arctic-embed-xs · 384-dim · 512 tokens · ONNX"]:::step
     E --> T[("name__tmp")]:::db
     T -->|"atomic rename in 1 transaction"| L[("live collection")]:::db
     classDef step fill:#EEEDFE,stroke:#534AB7,color:#26215C
@@ -169,11 +175,15 @@ sequenceDiagram
         API->>LLM: rewrite with gpt-oss-20b
         LLM-->>API: standalone question
     end
+    API->>API: route: symbol (k=6) · concept (k=8) · architecture (k=8 + full overview)
     API->>DB: one SQL query: full-text top 40 + vector top 40, RRF (k=60)
-    DB-->>API: top 8 chunks + vector distances
+    DB-->>API: top k (or 20 for the reranker) + vector distances
+    opt Reranker on (separate-worker deployments)
+        API->>API: cross-encoder re-scores 20, keeps k
+    end
     API->>API: relevance gate, number chunks [1]..[n]
     API-->>U: SSE "sources" (retrieved)
-    API->>LLM: overview + numbered chunks + history (gpt-oss-120b, temp 0.2)
+    API->>LLM: overview + numbered chunks fenced as untrusted (gpt-oss-120b, fallbacks)
     LLM-->>API: tokens with [n] markers
     API-->>U: SSE "token" ... (streamed)
     API->>API: parse [n] (ignoring code), keep cited chunks
@@ -185,15 +195,17 @@ sequenceDiagram
 | Stage | Implementation | Key number |
 | :-- | :-- | :-- |
 | Ingestion | `git` CLI shallow clone, `GIT_TERMINAL_PROMPT=0`, commit via `git rev-parse HEAD` | 120 s timeout |
-| Filtering | allow-list of extensions + `README`, `LICENSE`, `Dockerfile`, `Makefile`; symlinks and paths outside the repo skipped | 29 extensions · 200 KB max |
-| Chunking | `RecursiveCharacterTextSplitter.from_language()` + exact 1-based line ranges | 15 languages · 1000 / 200 |
-| Overview | GitHub API (repo, top contributors, languages) + file tree + README head, always in context | 20 contributors · 200 files · 1,500 chars |
-| Embedding | `all-MiniLM-L6-v2` via **fastembed** (ONNX Runtime, 1 thread) | 384-dim · ~420 MB vs ~800 MB peak |
+| Filtering | allow-list of extensions + `README`, `LICENSE`, `Dockerfile`, `Makefile`; notebooks converted to code + markdown cells; symlinks and paths outside the repo skipped | 33 extensions · 200 KB max |
+| Chunking | **tree-sitter** syntax tree (functions / classes / methods kept whole, scope + symbol names stored); `RecursiveCharacterTextSplitter.from_language()` fallback; exact 1-based line ranges | 11 grammars · ≤ 1000 chars |
+| Overview | GitHub API (repo, top contributors, languages) + file tree + README head, always in context — in full for structure questions, compacted (folder counts, 600-char README) for the rest | 20 contributors · 200 files · 1,500 chars |
+| Embedding | `snowflake-arctic-embed-xs` via **fastembed** (ONNX Runtime, 1 thread), query prefix on questions | 384-dim · 512-token window · ~400 MB peak |
 | Storage | `langchain-postgres` PGVector + generated `tsvector` column with GIN index | 1 shared collection per repo |
-| Retrieval | full-text (`ts_rank`, identifier-aware) ∪ cosine (`<=>`), fused by **RRF** | 40 + 40 candidates → top 8 |
+| Routing | rules, no LLM call: identifiers → fewer, precise chunks; structure questions → full overview | symbol 6 · concept 8 · architecture 8 |
+| Retrieval | full-text (`ts_rank`, identifier-aware) ∪ cosine (`<=>`), fused by **RRF** | 40 + 40 candidates → top k |
+| Re-ranking | `ms-marco-MiniLM-L-6-v2` cross-encoder (ONNX); auto-on only when indexing runs in a separate worker | 20 candidates → top k |
 | Relevance gate | keep a chunk if it matched a keyword **or** cosine distance ≤ 0.8 | 0.8 cut-off |
 | Query rewriting | `gpt-oss-20b`, only when the question refers back to the chat | 0 extra calls for standalone questions |
-| Generation | `gpt-oss-120b`, temperature 0.2, low reasoning effort, LCEL chain | streamed via SSE |
+| Generation | `gpt-oss-120b`, temperature 0.2, low reasoning effort; on 429 / outage falls back to `gpt-oss-20b` (+ optional OpenAI-compatible provider) | streamed via SSE |
 | Citations | `[n]` markers parsed (brackets inside code ignored), overlapping ranges merged per file | only cited chunks shown |
 | Memory | last 6 messages, ≤ 1,500 chars each, old `[n]` markers stripped | 6 × 1,500 |
 
@@ -239,11 +251,11 @@ Each decision below is written as **context → decision → trade-off**. Click 
 </details>
 
 <details>
-<summary><b>5 · Queue + one worker thread</b> — instead of FastAPI BackgroundTasks</summary>
+<summary><b>5 · The job queue is a Postgres table</b> — instead of an in-memory queue</summary>
 
-- **Context:** background tasks run in FastAPI's shared thread pool (40 threads). Waiting jobs sat *inside* those threads, blocked on the indexing lock — about 40 queued repos could freeze every endpoint.
-- **Decision:** jobs wait in a `queue.Queue` (costs no thread); a single daemon worker indexes them one by one; the queue is capped at 20 (→ HTTP 503).
-- **Trade-off:** still in memory — a restart loses queued jobs and the design assumes one backend instance. A Postgres `SKIP LOCKED` or Redis queue removes both limits.
+- **Context:** an in-memory queue loses every job on a restart (Render restarts free services often), and two processes would each run their own queue — two repos embedding at once is an out-of-memory crash on 512 MB.
+- **Decision:** `index_jobs` in the same Postgres. Claiming runs under `pg_advisory_xact_lock` (a transaction-scoped lock, so it works through Neon's connection pooler) and allows at most 1 running job across **all** processes. Workers send a heartbeat every 15 s; a job with no heartbeat for 3 minutes is retried once, then failed with a clear "probably too big" message. The worker runs inside the API (one free service) or as `python -m app.worker`.
+- **Trade-off:** workers poll; the in-API worker is woken instantly by jobs queued in its own process and otherwise checks every 10 minutes, so Neon can still suspend an idle database.
 </details>
 
 <details>
@@ -288,8 +300,10 @@ Each decision below is written as **context → decision → trade-off**. Click 
 <details>
 <summary><b>11 · Local ONNX embeddings</b> — instead of PyTorch or an embedding API</summary>
 
-- `all-MiniLM-L6-v2` via fastembed runs on CPU with ONNX Runtime: **~420 MB** peak with 1 thread vs **~800 MB** default — fits the 512 MB instance; no per-chunk network calls or API cost.
-- **Trade-off:** a general English model with a short input window, weaker on code than code-specific embeddings. Hybrid search covers much of the gap for identifiers.
+- `snowflake-arctic-embed-xs` via fastembed on CPU with ONNX Runtime: same size and RAM as the previous `all-MiniLM-L6-v2` (384 dims, measured +132 MB vs +130 MB) but a **512-token** input window instead of 256, so a whole 1,000-character chunk is embedded, not just its first half. Questions get the model's query prefix.
+- **Rejected:** code-specific models (e.g. jina-embeddings-v2-base-code, 0.64 GB) don't fit next to the API in 512 MB; bge-small was 2× slower to index for the same size.
+- **Migration:** each collection records the model that built it. A repo indexed with the old model is re-indexed automatically the first time someone asks about it (the user sees a short "upgrading" message).
+- **Trade-off:** still a general-purpose model; hybrid search and syntax-tree chunks (scope + symbol names in every chunk) cover much of the gap for code.
 </details>
 
 <details>
@@ -298,8 +312,40 @@ Each decision below is written as **context → decision → trade-off**. Click 
 - **Query condensation only when needed** — saves an LLM call (~0.5–2 s) on standalone questions; risk: the heuristic can miss a follow-up.
 - **Overview chunk always in context** — answers "what is this project / who built it", which no single code chunk can.
 - **Shared vectors, per-user links** — a public repo is embedded once for everyone; `user_repos` keeps workspaces separate.
-- **Stateless JWT, 4-hour lifetime** — no session store; logout only clears the browser copy, so the short lifetime limits how long a stolen token works. Token delivered in the URL fragment so it never reaches server logs.
-- **SSE over WebSockets** — one-way token stream over plain HTTP; `EventSource` can't POST, so the stream is parsed manually from `fetch`.
+- **Login in an HttpOnly cookie** — page JavaScript can never read it; the frontend keeps only the public profile (login, name, avatar) as a display hint and confirms it with `/auth/me`. Every JWT carries a `ver` claim; sign-out bumps the user's version, revoking all their tokens on every device.
+- **SSE over WebSockets** — one-way token stream over plain HTTP; `EventSource` can't POST, so the stream is parsed manually from `fetch`. A comment line is sent first so proxies see the first byte at once.
+- **LLM fallbacks** — Groq's rate limits are per model, so a 429 on `gpt-oss-120b` retries the same prompt on `gpt-oss-20b`, then on an optional OpenAI-compatible provider.
+</details>
+
+<details>
+<summary><b>13 · Syntax-tree chunking</b> — instead of a character splitter</summary>
+
+- **Context:** a character splitter cuts functions in half, so a retrieved chunk often has the signature but not the body (or the reverse), and a method cut out of a class loses which class it belongs to.
+- **Decision:** parse each file with **tree-sitter** (11 grammars, installed as individual wheels — no runtime downloads) and pack whole definitions into chunks of ≤ 1,000 characters; definitions that are too big are split along their children (a class into its methods), and every chunk records its scope (`class Flask > function wsgi_app`) and the names it defines. The header line `File: app.py · in class Flask` goes into the embedded text. A coverage check guarantees no byte of the file is lost; any file that fails it falls back to the old splitter.
+- **Trade-off:** more code and 11 small native packages; languages without a grammar still use the character splitter.
+</details>
+
+<details>
+<summary><b>14 · Incremental re-index</b> — embed only what changed</summary>
+
+- Every chunk stores the sha256 of its file; each collection stores its embedding model, chunker version and commit. On re-index, chunks of byte-identical files are copied — embedding included — with one `INSERT … SELECT` inside Postgres, and only new or changed files are chunked and embedded. Same commit → done in seconds. The result is still built in `__tmp` and swapped in atomically.
+- **Trade-off:** a change of model or chunker version forces a full re-index (detected automatically).
+</details>
+
+<details>
+<summary><b>15 · Reranker on only where it fits</b> — measured, not assumed</summary>
+
+- **Measured peak RAM of one process:** API + embedding model while indexing ≈ **400 MB**; API + embedding model + reranker, chat only ≈ **410 MB**; all of that **while indexing** ≈ **510–610 MB** — over Render's 512 MB.
+- **Decision:** `RERANKER_ENABLED` defaults to *auto*: on when indexing runs in a separate worker (`RUN_INDEXER_IN_API=false`), off when the single free service does both. `true` forces it on for 1 GB+ instances.
+- **Effect** (3 external repos, 106 questions, same indexes): **Hit@1 55.6 % → 63.8 %**, **MRR 0.68 → 0.72**, file recall about equal (81.4 % → 80.6 %). The cross-encoder is trained on web text, so it is much better at picking the best chunk but occasionally buries a right file that keyword search ranked high. Fusing its order with the hybrid order (RRF) was tried and was worse on MRR for all three repos, so it was dropped.
+</details>
+
+<details>
+<summary><b>16 · Same-origin API through a Vercel rewrite</b> — so the cookie works everywhere</summary>
+
+- **Context:** the frontend (vercel.app) and backend (onrender.com) are different sites; Safari and Firefox block third-party cookies, so an HttpOnly login cookie set by the backend would never be sent.
+- **Decision:** `frontend/vercel.json` rewrites `/api/*` to the backend, and the backend's public URL becomes `https://<frontend>/api`. The cookie is first-party, `SameSite=Lax`, scoped to `/api`; unsafe requests must also carry `X-Requested-With: ghgpt` (CSRF). The same proxy exists in `vite.config.ts` for local development.
+- **Trade-off:** one extra hop through Vercel's edge, and the GitHub OAuth callback URL moves to the frontend domain.
 </details>
 
 ### Trade-offs at a glance
@@ -308,9 +354,11 @@ Each decision below is written as **context → decision → trade-off**. Click 
 | :-- | :-- | :-- | :-- |
 | Hybrid + RRF | vector only | exact identifiers + concepts | slightly heavier SQL |
 | Exact vector scan | HNSW index | 100 % recall, no tuning | doesn't scale to millions of chunks |
-| Local MiniLM (ONNX) | embedding API / PyTorch | ₹0, ~2× less RAM | weaker on code |
-| In-memory queue | Redis / Postgres queue | zero infrastructure | single instance, lost on restart |
-| Stateless JWT | server sessions | no session store | no instant revocation |
+| Local arctic-embed-xs (ONNX) | embedding API / code model | ₹0, fits 512 MB, 512-token window | general-purpose, not code-trained |
+| Postgres job queue | in-memory / Redis queue | survives restarts, multi-worker, no new service | polling, a few extra queries |
+| JWT + token version | server sessions | one cached lookup, sign-out everywhere | other processes see a sign-out within 30 s |
+| Reranker auto-off on 512 MB | always on | no out-of-memory crashes | better ordering only on separate-worker setups |
+| tree-sitter chunks | character splitter | whole functions, scope in every chunk | 11 native grammar packages |
 | Commit pinning | always latest code | stable line citations | needs re-index for new code |
 | Prompt-based citations | post-hoc verification | simple, cheap | trusts the model's markers |
 
@@ -325,8 +373,16 @@ Each decision below is written as **context → decision → trade-off**. Click 
 | Huge repo crashes the 512 MB server | size check fails closed, file / chunk caps |
 | Stuck clone or credential prompt blocks the pipeline | 120 s timeout, `GIT_TERMINAL_PROMPT=0` |
 | Forgotten env var makes tokens forgeable | `JWT_SECRET` required, ≥ 32 chars |
-| Path tricks in collection names | strict name pattern + server-generated names |
-| Long-lived stolen token | 4-hour JWT lifetime |
+| Path tricks in collection names / git option injection via `ref` | strict name and ref patterns (never starting with `-`), `--` before every URL, server-generated names |
+| Token theft through XSS | token only in an **HttpOnly** cookie; answers can't load images, and only github.com links are clickable |
+| CSRF on the cookie | `SameSite=Lax` + required `X-Requested-With` header on unsafe methods |
+| Login CSRF (attacker's account forced on a victim) | OAuth `state` signed **and** bound to a nonce cookie in the browser that started the login |
+| Stolen token stays valid after sign-out | `ver` claim + per-user token version; sign-out revokes all tokens; 4-hour lifetime |
+| One user burning the shared LLM quota | slowapi per-user limits: chat 10/min · 150/day, indexing 5/min · 30/day, login 20/min per IP |
+| Huge request bodies | 256 KB body cap (413), 4,000-char questions, ≤ 20 history messages |
+| Error messages leaking internals | generic message + request id (`X-Request-ID`); full traceback only in the server log |
+| Probing which repos are indexed | job status only for users who requested / have the repo; others get 404 |
+| Prompt injection from repository files | repo text fenced as untrusted data the model must never obey; the fence can't be closed from inside a file |
 
 ---
 
@@ -341,12 +397,14 @@ Each decision below is written as **context → decision → trade-off**. Click 
 | Indexable files | 1,500 |
 | Chunks per repo | 8,000 |
 | File size | 200 KB |
-| Queued indexing jobs | 20 |
-| Retrieved chunks | 8 + overview |
+| Queued indexing jobs | 20 (1 running at a time, all processes) |
+| Retrieved chunks | 8 (6 for identifier questions) + overview |
 | Relevance cut-off (cosine distance) | 0.8 |
 | Chat memory | 6 messages × 1,500 chars |
 | JWT lifetime | 4 h |
-| Peak RAM while embedding | ~420 MB of 512 MB |
+| Chat rate limit | 10 / min · 150 / day per user |
+| Request body · question | 256 KB · 4,000 chars |
+| Peak RAM while indexing (reranker auto-off) | ~400 MB of 512 MB |
 
 ```mermaid
 pie showData
@@ -362,12 +420,12 @@ pie showData
 | Layer | Technology |
 | :-- | :-- |
 | Frontend | React 18, TypeScript 5, Vite 5, Tailwind CSS 3, react-markdown + remark-gfm, highlight.js, lucide-react |
-| Backend | Python 3.12, FastAPI, Uvicorn, Pydantic v2 + pydantic-settings, queue + worker thread |
-| RAG | LangChain (`text-splitters`, `core` LCEL, `postgres`, `groq`) |
+| Backend | Python 3.12, FastAPI, Uvicorn, Pydantic v2 + pydantic-settings, slowapi, Postgres job queue + worker |
+| RAG | LangChain (`text-splitters`, `core` LCEL, `postgres`, `groq`, `openai` for the optional fallback), tree-sitter |
 | Search | PostgreSQL + pgvector (Neon) + Postgres full-text search, SQLAlchemy + psycopg 3 |
-| Embeddings | `all-MiniLM-L6-v2` via fastembed (ONNX, no PyTorch) |
+| Embeddings | `snowflake-arctic-embed-xs` via fastembed (ONNX, no PyTorch); `ms-marco-MiniLM-L-6-v2` cross-encoder for re-ranking |
 | LLM | Groq — `openai/gpt-oss-120b` (answers), `openai/gpt-oss-20b` (query rewriting) |
-| Auth | GitHub OAuth 2.0, PyJWT (HS256) |
+| Auth | GitHub OAuth 2.0, PyJWT (HS256) in an HttpOnly cookie, token versions for revocation |
 | Testing | pytest — unit tests + Postgres/pgvector integration tests; retrieval eval script |
 | Hosting | Vercel · Render (Docker) · Neon — auto-deploy on push to `main` |
 
@@ -377,17 +435,29 @@ pie showData
 
 ```bash
 cd backend-v2
-python -m pytest -q tests                                     # 39 unit tests, no network or DB
-TEST_DATABASE_URL=postgresql://... python -m pytest -q tests  # + 7 Postgres/pgvector integration tests (throwaway DB!)
+python -m pytest -q tests                                     # 128 tests, no network or DB
+TEST_DATABASE_URL=postgresql://... python -m pytest -q tests  # + 21 Postgres/pgvector integration tests (throwaway DB!)
 ```
 
-Covered: line-range mapping, citation numbering and filtering, the keyword-query builder, hybrid search + RRF scoring, identifier ranking, the relevance gate and the evaluation script.
+Covered: line-range mapping, citations, the keyword-query builder, hybrid search + RRF, the relevance gate, query routing, tree-sitter chunking and notebooks, the reranker and LLM fallbacks, the job queue (claims, parallel limit, crash recovery), incremental re-indexing (only changed files embedded, a failed re-index keeps the old index), cookie auth / CSRF / token revocation, OAuth state binding, rate limits, body limits, error hiding, access control and prompt-injection fencing.
 
-**Retrieval evaluation** — `eval/questions.json` holds **28** hand-written questions about this repository with the files that contain each answer and a reference answer. `scripts/eval.py` runs them through the real pipeline and reports **Hit@k**, **MRR** and **file recall** (plus an optional LLM judge):
+**Retrieval evaluation** — `eval/questions.json` holds **134** hand-written questions with the files that contain each answer and a reference answer: 28 about this repository, and 106 about three external projects the pipeline was never tuned on — [requests](https://github.com/psf/requests) v2.34.2, [express](https://github.com/expressjs/express) v5.3.0 and [flask](https://github.com/pallets/flask) 3.1.3, pinned to tags so the ground truth never drifts. `scripts/eval.py` runs them through the real pipeline and reports **Hit@1 / Hit@5 / Hit@k**, **MRR** and **file recall**, broken down by question route and tag; with an LLM it also judges correctness and **faithfulness** (share of the answer's claims supported by the retrieved code).
+
+| External repo (k = 8) | Hit@1 | Hit@5 | MRR | File recall |
+| :-- | --: | --: | --: | --: |
+| requests — hybrid | 58.3 % | 86.1 % | 0.69 | 76.9 % |
+| requests — hybrid + reranker | 63.9 % | 94.4 % | 0.77 | 86.6 % |
+| express — hybrid | 32.4 % | 76.5 % | 0.48 | 74.3 % |
+| express — hybrid + reranker | 44.1 % | 70.6 % | 0.52 | 69.1 % |
+| flask — hybrid | 75.0 % | 100 % | 0.86 | 93.1 % |
+| flask — hybrid + reranker | 83.3 % | 94.4 % | 0.88 | 86.1 % |
+
+*Retrieval only, measured locally on the same indexes (arctic-embed-xs + tree-sitter chunks). Express is the hardest: many answers are spread over several small files.*
 
 ```bash
-python scripts/eval.py --mode both --retrieval-only        # vector vs hybrid, no LLM calls
-python scripts/eval.py --mode hybrid --limit 10 --sleep 2  # + answers judged by an LLM
+python scripts/eval.py --index --retrieval-only              # index missing repos, then score (no LLM calls)
+python scripts/eval.py --retrieval-only --no-rerank          # A/B the reranker
+python scripts/eval.py --mode hybrid --limit 10 --sleep 2    # + answers judged by an LLM
 ```
 
 ---
@@ -408,7 +478,7 @@ cd github-GPT-using-RAG
 
 **Database (once)** — in the Neon SQL editor: `CREATE EXTENSION IF NOT EXISTS vector;`
 
-**GitHub OAuth App** — https://github.com/settings/applications/new · Homepage `http://localhost:3000` · Callback `http://localhost:8000/auth/github/callback`
+**GitHub OAuth App** — https://github.com/settings/applications/new · Homepage `http://localhost:3000` · Callback `http://localhost:3000/api/auth/github/callback` (through the Vite proxy, so the login cookie is first-party)
 
 **Backend**
 
@@ -425,7 +495,7 @@ uvicorn app.main:app --reload --reload-dir app --port 8000
 
 ```bash
 cd frontend
-cp .env.example .env            # VITE_API_BASE_URL=http://localhost:8000
+cp .env.example .env            # VITE_API_BASE_URL=/api  (proxied to http://localhost:8000)
 npm install
 npm run dev                     # http://localhost:3000
 ```
@@ -442,12 +512,17 @@ Generate a JWT secret: `python -c "import secrets; print(secrets.token_urlsafe(4
 | `DATABASE_URL` | ✅ | Neon connection string (direct, non-pooled) |
 | `JWT_SECRET` | ✅ | signs login tokens — **no default**, ≥ 32 chars |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | ✅ | OAuth App |
-| `BACKEND_URL` / `FRONTEND_URL` | ✅ | OAuth redirect + post-login redirect |
-| `CORS_ORIGINS` | ✅ | allowed frontend origins (comma-separated) |
+| `BACKEND_URL` | ✅ | the backend **as the browser sees it**: `http://localhost:3000/api` locally, `https://<frontend>/api` in production (OAuth callback + cookie path) |
+| `FRONTEND_URL` | ✅ | where users land after login |
+| `CORS_ORIGINS` | ✅ | allowed frontend origins (comma-separated; only needed for direct, non-proxied calls) |
 | `GITHUB_TOKEN` | recommended | classic token, no scopes — GitHub API 60 → 5,000 req/h |
-| `VITE_API_BASE_URL` | ✅ (frontend) | backend URL, no trailing `/` |
+| `RUN_INDEXER_IN_API` | – | `true` (default): one service does everything; `false`: run `python -m app.worker` separately (turns the reranker on) |
+| `RERANKER_ENABLED` | – | empty = auto (see decision 15), `true` / `false` to force |
+| `FALLBACK_LLM_BASE_URL` / `_API_KEY` / `_MODEL` | – | optional OpenAI-compatible provider used if every Groq model fails |
+| `RATE_LIMIT_STORAGE_URI` | – | `memory://` (default, per process); `redis://…` to share limits across instances |
+| `VITE_API_BASE_URL` | – (frontend) | default `/api`; only set a full URL if you can't proxy |
 
-**Tunables** (override via env): `CHUNK_SIZE`=1000 · `CHUNK_OVERLAP`=200 · `RETRIEVER_TOP_K`=8 · `SEARCH_MODE`=hybrid · `RRF_K`=60 · `HYBRID_CANDIDATES`=40 · `MAX_VECTOR_DISTANCE`=0.8 · `HISTORY_MAX_MESSAGES`=6 · `HISTORY_MAX_CHARS`=1500 · `MAX_REPO_MB`=150 · `MAX_FILES`=1500 · `MAX_CHUNKS`=8000 · `EMBED_BATCH_SIZE`=64 · `JWT_EXPIRE_HOURS`=4
+**Tunables** (override via env): `CHUNK_SIZE`=1000 · `CHUNK_OVERLAP`=200 · `RETRIEVER_TOP_K`=8 · `TOP_K_SYMBOL`=6 · `SEARCH_MODE`=hybrid · `RRF_K`=60 · `HYBRID_CANDIDATES`=40 · `RERANK_CANDIDATES`=20 · `MAX_VECTOR_DISTANCE`=0.8 · `HISTORY_MAX_MESSAGES`=6 · `HISTORY_MAX_CHARS`=1500 · `MAX_REPO_MB`=150 · `MAX_FILES`=1500 · `MAX_CHUNKS`=8000 · `EMBED_BATCH_SIZE`=64 · `JWT_EXPIRE_HOURS`=4 · `RATE_LIMIT_CHAT`=10/minute;150/day · `RATE_LIMIT_INDEX`=5/minute;30/day · `MAX_REQUEST_BYTES`=256000
 
 Local and production need **separate OAuth Apps** (a callback URL is bound to one host). Never commit `.env`.
 </details>
@@ -459,22 +534,25 @@ Local and production need **separate OAuth Apps** (a callback URL is bound to on
 | :-- | :-- | :-: | :-- |
 | `GET` | `/health` | – | liveness |
 | `GET` | `/auth/github/login` | – | redirect to GitHub |
-| `GET` | `/auth/github/callback` | – | OAuth callback → frontend with `#token=` |
-| `GET` | `/auth/me` | JWT | current user |
-| `GET` | `/repos` | JWT | caller's repos (incl. `commit_sha`) |
-| `POST` | `/repos` | JWT | add / index → `202` + job; `done` at once if already indexed |
-| `GET` | `/repos/{name}/status` | – | `queued · running · done · failed`, progress, `commit_sha` |
-| `DELETE` | `/repos/{name}` | JWT | remove from caller's list (vectors deleted when unreferenced) |
-| `POST` | `/chat` | JWT | answer + cited sources (JSON) |
-| `POST` | `/chat/stream` | JWT | SSE: `sources` → `token`… → `sources` (cited) → `done` |
+| `GET` | `/auth/github/callback` | – | OAuth callback → sets the HttpOnly login cookie → frontend `/#login=ok` |
+| `GET` | `/auth/me` | login | current user |
+| `POST` | `/auth/logout` | – | revokes all the user's tokens, clears the cookie (`204`) |
+| `GET` | `/repos` | login | caller's repos (incl. `ref`, `commit_sha`) |
+| `POST` | `/repos` | login | add / index (optional `ref`: branch, tag or full SHA; `force` = re-index changed files) → `202` + job |
+| `GET` | `/repos/{name}/status` | login | `queued · running · done · failed`, progress — only for requesters / owners |
+| `DELETE` | `/repos/{name}` | login | remove from caller's list (vectors deleted when unreferenced) |
+| `POST` | `/chat` | login | answer + cited sources (JSON) |
+| `POST` | `/chat/stream` | login | SSE: `sources` → `token`… → `sources` (cited) → `done` |
+
+"login" = the browser's cookie (unsafe methods also need `X-Requested-With: ghgpt`) **or** `Authorization: Bearer <token>` for scripts.
 
 ```bash
 curl -X POST $API/repos -H "Authorization: Bearer $JWT" -H "Content-Type: application/json" \
-  -d '{"repo_url":"https://github.com/octocat/Hello-World"}'
-# 202 → {"collection_name":"octocat-hello-world-9495a754","status":"queued",...}
+  -d '{"repo_url":"https://github.com/pallets/flask","ref":"3.1.3"}'
+# 202 → {"collection_name":"pallets-flask-3-1-3-4d48cffb","status":"queued",...}
 ```
 
-Status codes: `202` accepted · `401` bad/expired JWT · `403` repo not in your list · `404` job/collection not found · `409` still indexing (delete) · `422` invalid body · `503` indexing queue full.
+Status codes: `202` accepted · `401` not signed in / expired / signed out · `403` repo not in your list or missing CSRF header · `404` job/collection not found · `409` still indexing (delete) or being upgraded to the new embedding model (chat) · `413` body too large · `422` invalid body · `429` rate limit (with `Retry-After`) · `503` indexing queue full. Every response carries `X-Request-ID`.
 </details>
 
 <details>
@@ -483,11 +561,12 @@ Status codes: `202` accepted · `401` bad/expired JWT · `403` repo not in your 
 | Part | Platform | Settings |
 | :-- | :-- | :-- |
 | Database | Neon (free) | `CREATE EXTENSION vector;` — tables and migrations are created automatically on startup |
-| Backend | Render (free, Docker) | `backend-v2/Dockerfile`, health check `/health`, all backend env vars |
-| Frontend | Vercel (free) | root `frontend`, preset Vite, `VITE_API_BASE_URL=https://github-gpt-api-c13y.onrender.com` |
-| OAuth | GitHub OAuth App (production) | callback `https://github-gpt-api-c13y.onrender.com/auth/github/callback` |
+| Backend | Render (free, Docker) | `backend-v2/Dockerfile`, health check `/health`, all backend env vars; `BACKEND_URL=https://github-gpt-using-rag.vercel.app/api` |
+| Frontend | Vercel (free) | root `frontend`, preset Vite; `frontend/vercel.json` rewrites `/api/*` to the Render URL; `VITE_API_BASE_URL` unset (defaults to `/api`) |
+| OAuth | GitHub OAuth App (production) | callback `https://github-gpt-using-rag.vercel.app/api/auth/github/callback` |
+| Worker (optional) | a second service, same image | command `python -m app.worker`, same env vars; set `RUN_INDEXER_IN_API=false` on the API (turns the reranker on) |
 
-Push to `main` → Render and Vercel redeploy. The embedding model is downloaded at Docker build time, so startup is fast.
+Push to `main` → Render and Vercel redeploy. Both models are downloaded at Docker build time, so startup is fast. Tables and migrations are created on startup; repos indexed with the old embedding model re-index themselves the first time someone asks about them.
 </details>
 
 <details>
@@ -497,29 +576,37 @@ Push to `main` → Render and Vercel redeploy. The embedding model is downloaded
 github-GPT-using-RAG/
 ├── backend-v2/
 │   ├── app/
-│   │   ├── main.py                # FastAPI app, CORS, routers, startup migrations
-│   │   ├── core/                  # config (env), auth (JWT), logging
+│   │   ├── main.py                # FastAPI app, lifespan (migrations, worker), middleware, routers
+│   │   ├── worker.py              # indexing worker (in the API or `python -m app.worker`)
+│   │   ├── core/                  # config, auth (cookie JWT + CSRF), rate limits, errors + request ids, db
 │   │   ├── api/
 │   │   │   ├── routes_auth.py     # GitHub OAuth login / callback / me
-│   │   │   ├── routes_repo.py     # repos: index (queue + worker), status, list, remove
+│   │   │   ├── routes_repo.py     # repos: index (queue), status, list, remove
 │   │   │   └── routes_chat.py     # /chat and /chat/stream (SSE)
 │   │   ├── schemas/               # request / response models
 │   │   └── services/
-│   │       ├── github_loader.py   # clone with timeout, commit SHA, symlink-safe filtering
-│   │       ├── chunker.py         # code-aware chunks + line ranges
-│   │       ├── overview.py        # repo overview chunk
-│   │       ├── embeddings.py      # fastembed (ONNX) singleton
-│   │       ├── vectorstore.py     # pgvector, full-text column, hybrid SQL (RRF), atomic swap
-│   │       ├── retriever.py       # keyword query, hybrid search, relevance gate
-│   │       ├── rag_chain.py       # condense → retrieve → numbered prompt → Groq → cited sources
-│   │       ├── jobs.py            # in-memory job registry
-│   │       └── user_repos.py      # per-user repo list + indexed commit
-│   ├── eval/questions.json        # 28 evaluation questions
-│   ├── scripts/eval.py            # Hit@k / MRR / file recall
-│   ├── tests/                     # 46 pytest tests
+│   │       ├── github_loader.py   # clone a branch / tag / commit with timeout, symlink-safe filtering
+│   │       ├── code_chunker.py    # tree-sitter chunks: whole definitions, scope, symbols
+│   │       ├── chunker.py         # file → chunks (+ notebooks, fallback splitter, file hashes)
+│   │       ├── indexer.py         # one job: clone → reuse unchanged files → embed → atomic swap
+│   │       ├── jobs.py            # Postgres job queue (advisory-lock claims, heartbeats)
+│   │       ├── overview.py        # repo overview chunk (full / compact)
+│   │       ├── embeddings.py      # fastembed (ONNX) singleton + query prefix
+│   │       ├── vectorstore.py     # pgvector, full-text column, hybrid SQL (RRF), chunk copy, atomic swap
+│   │       ├── query_router.py    # symbol / concept / architecture routes
+│   │       ├── retriever.py       # keyword query, hybrid search, relevance gate, rerank
+│   │       ├── reranker.py        # cross-encoder (auto-on where RAM allows)
+│   │       ├── rag_chain.py       # condense → route → retrieve → fenced prompt → LLM (+ fallbacks) → cited sources
+│   │       ├── users.py           # token versions (sign-out everywhere)
+│   │       └── user_repos.py      # per-user repo list + indexed commit / ref
+│   ├── eval/questions.json        # 134 evaluation questions on 4 repos
+│   ├── scripts/                   # eval.py (Hit@k, MRR, recall, faithfulness), download_models.py
+│   ├── tests/                     # 149 pytest tests
 │   └── Dockerfile
-└── frontend/src/
-    ├── App.tsx                    # layout, auth, chat streaming, re-index
+└── frontend/
+    ├── vercel.json                # /api/* → backend (same-origin cookie)
+    └── src/
+    ├── App.tsx                    # layout, auth (cookie + /auth/me), chat streaming, re-index
     ├── api/client.ts              # typed client, job polling, SSE parser
     ├── lib/                       # auth, repo URLs (commit-pinned), file cache, storage
     └── components/                # IndexPanel, ChatView, Citations, Sidebar, FileView, Markdown
@@ -530,26 +617,28 @@ github-GPT-using-RAG/
 
 ## 🚧 Known limitations
 
-- Public repositories and the default branch only.
-- Job queue is in memory and designed for a single backend instance; a restart loses running jobs.
-- No per-user rate limiting yet — signed-in users share the Groq quota.
-- The OAuth `state` is signed and short-lived but not bound to the browser, so login CSRF isn't fully prevented.
+- Public repositories only (any branch, tag or commit).
+- The reranker is off on the single 512 MB service (it only fits with a separate worker), and it is a web-text model: better at rank 1, slightly worse recall on two of the three external repos.
+- Rate limits are counted per process (`memory://`); several API instances need `RATE_LIMIT_STORAGE_URI=redis://…`.
+- A separate worker polls the queue every 5 s, which keeps a Neon database awake; the in-API worker only checks every 10 minutes when idle.
 - Citations rely on the model emitting `[n]` markers; the 0.8 relevance cut-off isn't tuned on the eval set yet.
-- MiniLM is a general-purpose English model with a short input window, not a code model.
-- Repository text goes into the prompt, so a repo can try to steer answers (prompt injection) — limited impact because the pipeline is read-only with no tools.
-- The evaluation set is small (28 questions, one repository).
+- The embedding model is general-purpose, not code-trained (code models don't fit in 512 MB).
+- Prompt injection is mitigated (fenced untrusted content, no images, GitHub-only links), not impossible — the pipeline is read-only with no tools, which limits the impact.
+- The evaluation questions were written by one team; answers aren't judged in CI yet.
 
 ## 🗺️ Roadmap
 
-- [ ] **Cross-encoder re-ranking** — retrieve ~30, re-rank, keep 6 (also stops README chunks outranking real code)
-- [ ] **AST chunking (tree-sitter)** with function/class names as metadata
-- [ ] **Code-specific embeddings**, compared on the eval set
-- [ ] **Incremental re-index** — diff stored SHA vs new commit; GitHub webhooks
-- [ ] **Per-user rate limits** (sliding window; Redis when scaling out)
-- [ ] **Persistent job queue** (Postgres `SKIP LOCKED` / Redis) + multiple workers
+- [x] **Cross-encoder re-ranking** — 20 candidates → top k (auto-on where RAM allows)
+- [x] **AST chunking (tree-sitter)** with scope and symbol names as metadata
+- [x] **Incremental re-index** — per-file hashes, unchanged chunks copied
+- [x] **Per-user rate limits** (slowapi, sliding window)
+- [x] **Persistent job queue** (Postgres) + multiple workers
+- [x] **Branch / tag / commit selection**
+- [ ] **Code-specific embeddings** once a small enough model exists, compared on the eval set
+- [ ] **GitHub webhooks** — re-index on push
 - [ ] **Agent mode** — LLM tools to open files, grep and list directories
-- [ ] **Private repos & branch selection** via OAuth `repo` scope (per-user collections)
-- [ ] **Eval in CI** — fail a PR if Hit@k drops
+- [ ] **Private repos** via OAuth `repo` scope (per-user collections)
+- [ ] **Eval in CI** — fail a PR if Hit@k drops; LLM tracing (Langfuse)
 
 ---
 

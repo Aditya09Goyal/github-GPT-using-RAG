@@ -185,8 +185,8 @@ export default function Sidebar(p: Props) {
               <button
                 key={r.name}
                 onClick={() => p.onSelect(r.name)}
-                title={`${r.owner}/${r.repo}`}
-                aria-label={`${r.owner}/${r.repo}`}
+                title={`${r.owner}/${r.repo}${r.ref ? ` @ ${r.ref}` : ""}`}
+                aria-label={`${r.owner}/${r.repo}${r.ref ? ` @ ${r.ref}` : ""}`}
                 className={`relative mx-auto mb-1.5 flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold uppercase transition-all duration-300 ease-spring active:scale-90 ${
                   on ? "surface text-accent" : "text-muted hover:bg-line/50 hover:text-text"
                 }`}
@@ -214,6 +214,7 @@ export default function Sidebar(p: Props) {
                   <span className="min-w-0 truncate">
                     <span className="text-muted">{r.owner}/</span>
                     <span className="font-medium">{r.repo}</span>
+                    {r.ref && <span className="ml-1 rounded bg-accent-soft px-1 font-mono text-[10px] text-accent">@{r.ref}</span>}
                   </span>
                 </button>
                 <span className={`flex items-center gap-0.5 transition-opacity ${busy ? "opacity-100" : "opacity-0 focus-within:opacity-100 group-hover:opacity-100"}`}>
@@ -222,7 +223,7 @@ export default function Sidebar(p: Props) {
                     disabled={busy}
                     className="btn-ghost p-1 disabled:cursor-progress disabled:opacity-100"
                     aria-label={`Re-index ${r.repo}`}
-                    title={busy ? job!.stage : "Re-index (fresh code + line numbers)"}
+                    title={busy ? job!.stage : "Re-index (only changed files are re-embedded)"}
                   >
                     <RefreshCw size={13} className={busy ? "animate-spin text-warn" : "transition-transform duration-500 ease-spring hover:rotate-180"} />
                   </button>

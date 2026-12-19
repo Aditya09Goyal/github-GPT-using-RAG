@@ -1,15 +1,17 @@
 import type { Citation, IndexRepoRequest, IndexJob, ChatRequest, ChatResponse, User } from "../types/api";
-import { getToken } from "../lib/auth";
 
-const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "") ?? "";
+// Default "/api": the frontend's own origin, proxied to the backend (vercel.json in production,
+// vite.config.ts in dev). Same origin = the HttpOnly login cookie is first-party and works in every browser.
+const BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "/api").replace(/\/$/, "");
 
 // "Sign in with GitHub" is a normal link to this backend route
 export const loginUrl = `${BASE_URL}/auth/github/login`;
 
-const authHeader = (): Record<string, string> => {
-  const t = getToken();
-  return t ? { Authorization: `Bearer ${t}` } : {};
-};
+// Sent with every request: the browser attaches the login cookie (credentials: "include"), and the
+// custom header proves the request comes from this app's own JavaScript (the backend's CSRF check —
+// another site can't add custom headers to a cross-site request without passing CORS).
+const COMMON: RequestInit = { credentials: "include" };
+const CSRF_HEADER = { "X-Requested-With": "ghgpt" };
 
 export class ApiError extends Error {
   status: number;
@@ -23,8 +25,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${BASE_URL}${path}`, {
+      ...COMMON,
       ...init,
-      headers: { "Content-Type": "application/json", ...authHeader(), ...(init?.headers ?? {}) },
+      headers: { "Content-Type": "application/json", ...CSRF_HEADER, ...(init?.headers ?? {}) },
     });
   } catch {
     throw new ApiError("Can't reach the server. It may be waking up — try again in a few seconds.", 0);
@@ -74,9 +77,19 @@ export const health = () => request<{ status: string }>("/health");
 
 export const me = () => request<User>("/auth/me");
 
+// Signs out on every device (the server revokes all tokens) and clears the cookie.
+export async function logout(): Promise<void> {
+  try {
+    await fetch(`${BASE_URL}/auth/logout`, { ...COMMON, method: "POST", headers: CSRF_HEADER });
+  } catch {
+    /* offline — the cookie expires on its own; the page still forgets the user */
+  }
+}
+
 export interface ServerRepo {
   name: string;
   url: string;
+  ref: string | null;
   files: number;
   chunks: number;
   indexed_at: string | null;
@@ -88,7 +101,7 @@ export const listRepos = () => request<ServerRepo[]>("/repos");
 
 // removes the repo from MY list only
 export async function removeRepo(name: string): Promise<void> {
-  const res = await fetch(`${BASE_URL}/repos/${encodeURIComponent(name)}`, { method: "DELETE", headers: authHeader() });
+  const res = await fetch(`${BASE_URL}/repos/${encodeURIComponent(name)}`, { ...COMMON, method: "DELETE", headers: CSRF_HEADER });
   if (!res.ok && res.status !== 404) throw new ApiError(`Couldn't remove (${res.status})`, res.status);
 }
 
@@ -107,8 +120,9 @@ export async function streamQuestion(body: ChatRequest, handlers: StreamHandlers
   let res: Response;
   try {
     res = await fetch(`${BASE_URL}/chat/stream`, {
+      ...COMMON,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...authHeader() },
+      headers: { "Content-Type": "application/json", ...CSRF_HEADER },
       body: JSON.stringify(body),
       signal,
     });

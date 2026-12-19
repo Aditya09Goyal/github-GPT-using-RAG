@@ -2,6 +2,7 @@
 
 export interface IndexRepoRequest {
   repo_url: string;
+  ref?: string | null; // branch, tag or full commit SHA — empty = default branch
   collection_name: string;
   force?: boolean; // re-index an existing repo
 }
@@ -9,6 +10,7 @@ export interface IndexRepoRequest {
 export interface IndexJob {
   collection_name: string;
   repo_url: string;
+  ref?: string | null;
   status: "queued" | "running" | "done" | "failed";
   stage: string;
   files: number;
@@ -88,4 +90,5 @@ export interface Repo {
   chunks?: number;
   indexedAt: number;
   sha?: string; // the exact commit that was indexed — file links use it instead of HEAD
+  ref?: string; // the branch / tag / commit that was asked for (none = default branch)
 }
