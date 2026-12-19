@@ -90,7 +90,7 @@ def test_end_to_end_run_writes_csvs(tmp_path, monkeypatch):
 
     monkeypatch.setattr(rag_chain, "get_overview", lambda name: None)
     monkeypatch.setattr(rag_chain, "generate_answer", lambda q, docs, h: f"answer from {docs[0].metadata['source']}")
-    monkeypatch.setattr(ev, "make_judge", lambda model, effort: (lambda q, a, ctx="": (5 if "useAuth" in a else 2, "stub", 1.0)))
+    monkeypatch.setattr(ev, "make_judge", lambda model, effort, **kw: (lambda q, a, ctx="": (5 if "useAuth" in a else 2, "stub", 1.0)))
 
     questions = {"repos": [{"repo_url": "https://github.com/x/y", "collection_name": "evalrepo", "questions": [
         {"id": "q1", "question": "Where is useAuth defined?", "expected_files": ["src/hooks/useAuth.ts"], "reference_answer": "r"},
@@ -260,7 +260,7 @@ def test_stopped_run_resumes_without_repeating_questions(tmp_path, monkeypatch):
     monkeypatch.setattr(vectorstore, "collection_exists", lambda name: True)
     monkeypatch.setattr(rag_chain, "prepare_context", lambda q, c, h, **kw: ([], docs))
     monkeypatch.setattr(rag_chain, "generate_answer", fake_answer)
-    monkeypatch.setattr(ev, "make_judge", lambda model, effort: (lambda q, a, ctx="": (4, "stub", 1.0)))
+    monkeypatch.setattr(ev, "make_judge", lambda model, effort, **kw: (lambda q, a, ctx="": (4, "stub", 1.0)))
     fallbacks_before = settings.llm_fallback_models
 
     questions = {"repos": [{"repo_url": "https://github.com/x/y", "collection_name": "repo", "questions": [

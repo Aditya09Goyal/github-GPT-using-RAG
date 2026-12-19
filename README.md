@@ -381,7 +381,8 @@ Each decision below is written as **context → decision → trade-off**. Click 
 - **Context:** every setting (RRF, k, routing, the 0.5 weight, the reranker) was chosen by looking at results on `eval/questions.json`, so those scores are partly fitted to it.
 - **Decision:** `eval/heldout.json` holds **36** questions about [axios](https://github.com/axios/axios) v1.22.0 (JavaScript, a large `tests/` folder, a 2,000-line changelog, docs in four languages), written **after** the settings were frozen at commit `7e81054` and run once. It is only for reporting: a setting changed because of it would make it tuning data, and a new held-out set would be needed. A test checks it never shares a repo or question id with the tuning set.
 - **Result:** Hit@1 **16.7 %**, Hit@8 **50.0 %** (hybrid, as on the live site), far below the tuned repos. The per-question results show why: **29 of the 36 top-ranked chunks are prose** (the English docs, `README.md`, pre-release notes, the migration guide and threat model) and only 6 are source, which explain each feature in plain words that match the question better than the code. Test files are no longer the problem.
-- **Trade-off:** the docs often describe the right behaviour, but the metric only counts the source file, so retrieval understates answer quality on documentation-heavy repos. The LLM-judged answers (below) measure that directly. Weighting docs down would likely help, but it has to be shown on a *new* held-out repo, not this one.
+- **Answers:** judged by an LLM, **63.9 %** of held-out answers are correct (78.1 % on the tuned repos), with 81.0 % of their claims supported by the retrieved text. Of the 18 questions where the source file wasn't retrieved, **8 were still answered correctly** from the docs, so retrieval alone understates quality here, but the gap to the tuned repos is real.
+- **Trade-off:** weighting docs down would likely help, but it has to be shown on a *new* held-out repo, not this one.
 </details>
 
 ### Trade-offs at a glance
@@ -509,6 +510,19 @@ Covered: line-range mapping, citations, the keyword-query builder, hybrid search
 | hybrid, test/changelog weight off | 13.9 % | 41.7 % | 41.7 % | 0.24 | 36.6 % |
 
 *Much lower than on the tuned repos: on axios the docs and `README.md` take the top places (29 of 36 rank-1 chunks are prose, 6 are source). The test-file weighting still helps (+8.3 points Hit@8), and the reranker adds a little.*
+
+**Answer quality (LLM-judged)** — retrieval scores say nothing about whether the *answer* is right, so each answer is also graded against the reference answer, on 1–5 (correct = 4 or 5), together with **faithfulness**: the share of its claims that the retrieved code supports. Answers come from `openai/gpt-oss-120b` (as on the live site, hybrid search, no reranker); the grader is a different model family, `qwen/qwen3.8-27b`, so no model grades its own answers.
+
+| Set | Questions | Correct (≥ 4) | Mean score | Faithfulness | Source file in top 8 |
+| :-- | --: | --: | --: | --: | --: |
+| this repo | 8 | 87.5 % | 3.88 | 82.5 % | 87.5 % |
+| requests | 8 | 62.5 % | 3.88 | 71.1 % | 75.0 % |
+| express | 8 | 75.0 % | 4.25 | 88.7 % | 100 % |
+| flask | 8 | 87.5 % | 4.38 | 88.3 % | 100 % |
+| **tuned repos, total** | **32** | **78.1 %** | **4.09** | **82.7 %** | 90.6 % |
+| **axios, held out** | **36** | **63.9 %** | **3.81** | **81.0 %** | 50.0 % |
+
+*8 questions per tuned repo (`--sample 8`, spread evenly over each set) and all 36 held-out questions, run in December 2026 within Groq's free daily limits. With 8 questions per repo, one question moves a repo's figure by 12.5 points, so compare the totals. Of the 7 wrong answers on the tuned repos, 5 were partial (score 3); the 2 scored 1 both followed a retrieval miss: one said it couldn't see the code, the other (about `requests.help`) claimed the module doesn't exist. On axios, 8 of the 18 questions whose source file was missed were still answered correctly from the docs, and no answer scored 1.*
 
 ```bash
 python scripts/eval.py --index --retrieval-only              # index missing repos, then score (no LLM calls)
@@ -697,7 +711,8 @@ github-GPT-using-RAG/
 - The keep-alive covers 18 h a day; at night the first visit still waits for a cold start. GitHub pauses scheduled workflows after 60 days without a commit.
 - The embedding model is general-purpose, not code-trained (code models don't fit in 512 MB).
 - Prompt injection is mitigated (fenced untrusted content, no images, GitHub-only links), not impossible — the pipeline is read-only with no tools, which limits the impact.
-- The evaluation questions were written by one team; answers aren't judged in CI yet.
+- The evaluation questions and reference answers were written by one team; answers are graded by an LLM, not by people, on a sample (68 of 170 questions), and not in CI.
+- When retrieval misses, the model usually says it can't see the code, but it can overclaim: once it said a module doesn't exist because it wasn't retrieved.
 
 ## 🗺️ Roadmap
 

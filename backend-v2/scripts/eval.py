@@ -224,7 +224,10 @@ Reply with JSON only:
 MAX_JUDGE_CONTEXT_CHARS = 12000
 
 
-def make_judge(model: str, effort: str | None):
+JUDGE_MAX_TOKENS = 800  # the reply is one JSON line; some Groq models reject any max_tokens over 1000/min
+
+
+def make_judge(model: str, effort: str | None, max_tokens: int = JUDGE_MAX_TOKENS):
     from langchain_core.output_parsers import StrOutputParser
     from langchain_core.prompts import ChatPromptTemplate
     from langchain_groq import ChatGroq
@@ -232,7 +235,7 @@ def make_judge(model: str, effort: str | None):
     from app.core.config import settings
 
     extra = {"reasoning_effort": effort} if effort and "gpt-oss" in model else {}
-    llm = ChatGroq(model=model, groq_api_key=settings.groq_api_key, temperature=0, **extra)
+    llm = ChatGroq(model=model, groq_api_key=settings.groq_api_key, temperature=0, max_tokens=max_tokens, **extra)
     chain = ChatPromptTemplate.from_template(JUDGE_PROMPT) | llm | StrOutputParser()
 
     def judge(q: Question, answer: str, context: str = "") -> tuple[int | None, str, float | None]:
@@ -613,6 +616,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-judge", action="store_true", help="generate answers but don't judge them")
     p.add_argument("--judge-model", default=settings.llm_model)
     p.add_argument("--judge-effort", default="medium", help="reasoning_effort for gpt-oss judges (low|medium|high)")
+    p.add_argument("--judge-max-tokens", type=int, default=JUDGE_MAX_TOKENS, help="cap on the judge reply (raise it for a gpt-oss judge with high effort)")
     p.add_argument("--sleep", type=float, default=0.0, help="seconds to wait between questions (Groq rate limits)")
     args = p.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):  # Windows consoles default to cp1252, which can't print Δ / …
@@ -655,7 +659,7 @@ def _run(args) -> int:
         return 2
 
     modes = ["vector", "hybrid"] if args.mode == "both" else [args.mode]
-    judge = None if args.retrieval_only or args.no_judge else make_judge(args.judge_model, args.judge_effort)
+    judge = None if args.retrieval_only or args.no_judge else make_judge(args.judge_model, args.judge_effort, max_tokens=args.judge_max_tokens)
 
     now = datetime.now(timezone.utc)
     if args.resume and not re.fullmatch(r"\d{8}-\d{6}", args.resume):
