@@ -180,7 +180,7 @@ export default function IndexPanel({ user, onIndexed, onAuthExpired, autoFocus }
                   <span
                     className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold transition-all duration-300 ${
                       i < step
-                        ? "border-transparent bg-gradient-to-br from-accent-fill to-accent-2 text-white"
+                        ? "border-transparent bg-accent-fill text-on-accent"
                         : i === step
                           ? "border-accent text-accent ring-4 ring-accent/15"
                           : "border-line text-muted"

@@ -6,27 +6,32 @@
 
 /*
   Design tokens (RGB triplets so Tailwind's /<alpha> works: bg-panel/80, border-line/60 …)
-  Light: warm paper neutrals.  Dark: deep slate with softly raised panels — never pure black.
-  Accent: electric indigo → violet.  Warm (amber): cited-line highlights & badges.  Ok: muted emerald.
+  Calm, low-glare neutrals in the style of ChatGPT / Claude:
+  Light: warm off-white paper, soft charcoal text (never pure black on pure white).
+  Dark: warm charcoal (never pure black), soft off-white text.
+  accent: muted blue for links and the active item. accent-fill: solid neutral for buttons
+  (dark in light mode, light in dark mode) with on-accent text. accent-2 = accent-fill, so the
+  old gradients render as flat colour. warm: cited-line badges.
 */
 :root {
-  --bg: 247 246 243;
-  --side: 241 239 235;
-  --panel: 255 255 253;
-  --panel-2: 250 249 246;
-  --line: 229 226 219;
-  --text: 30 28 34;
-  --muted: 113 110 120;
-  --accent: 79 70 229;
-  --accent-soft: 237 238 255;
-  --accent-fill: 91 84 240;
-  --accent-2: 139 92 246;
-  --warm: 180 100 10;
-  --warm-soft: 254 243 205;
-  --ok: 5 150 105;
-  --warn: 217 119 6;
-  --bad: 220 38 38;
-  --shadow: 28 25 23;
+  --bg: 250 249 246;
+  --side: 243 241 236;
+  --panel: 255 255 254;
+  --panel-2: 240 238 233;
+  --line: 227 224 217;
+  --text: 41 40 37;
+  --muted: 110 107 100;
+  --accent: 52 94 140;
+  --accent-soft: 234 239 245;
+  --accent-fill: 41 40 37;
+  --accent-2: 41 40 37;
+  --on-accent: 250 249 246;
+  --warm: 150 96 22;
+  --warm-soft: 248 238 214;
+  --ok: 34 135 92;
+  --warn: 186 120 24;
+  --bad: 196 64 52;
+  --shadow: 40 36 30;
   color-scheme: light;
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -41,22 +46,23 @@
   }
 }
 .dark {
-  --bg: 13 17 28;
-  --side: 17 21 34;
-  --panel: 24 29 44;
-  --panel-2: 30 36 54;
-  --line: 40 47 66;
-  --text: 226 231 240;
-  --muted: 140 150 172;
-  --accent: 165 168 255;
-  --accent-soft: 37 40 78;
-  --accent-fill: 99 102 241;
-  --accent-2: 167 139 250;
-  --warm: 251 191 36;
-  --warm-soft: 61 49 22;
-  --ok: 52 211 153;
-  --warn: 251 191 36;
-  --bad: 248 113 113;
+  --bg: 33 33 32;
+  --side: 26 26 25;
+  --panel: 42 42 40;
+  --panel-2: 51 51 49;
+  --line: 61 61 58;
+  --text: 229 227 222;
+  --muted: 158 155 148;
+  --accent: 146 178 214;
+  --accent-soft: 44 50 58;
+  --accent-fill: 229 227 222;
+  --accent-2: 229 227 222;
+  --on-accent: 33 33 32;
+  --warm: 222 182 112;
+  --warm-soft: 60 50 34;
+  --ok: 108 186 146;
+  --warn: 222 182 112;
+  --bad: 232 120 108;
   --shadow: 0 0 0;
   color-scheme: dark;
 }
@@ -68,7 +74,7 @@ body {
   letter-spacing: -0.006em;
   text-rendering: optimizeLegibility;
 }
-::selection { background: rgb(var(--accent-fill) / 0.28); }
+::selection { background: rgb(var(--accent) / 0.25); }
 
 :focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; border-radius: 6px; }
 input:focus-visible, textarea:focus-visible { outline: none; } /* their wrapper shows the focus ring */
@@ -76,53 +82,30 @@ input:focus-visible, textarea:focus-visible { outline: none; } /* their wrapper 
 
 .scroll-thin { scrollbar-width: thin; scrollbar-color: rgb(var(--line)) transparent; }
 
-.brand-shine {
-  background: linear-gradient(90deg, rgb(var(--text)) 30%, rgb(var(--accent)) 50%, rgb(var(--text)) 70%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
+.brand-shine { color: rgb(var(--text)); } /* plain brand text (was an animated shine) */
 
 @layer components {
   /* ---------- surfaces ---------- */
   /* a raised card: hairline border + layered, diffused shadow (depth without harsh edges) */
   .surface {
     @apply rounded-2xl border border-line/80 bg-panel;
-    box-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 1px 2px rgb(var(--shadow) / 0.06), 0 8px 24px -12px rgb(var(--shadow) / 0.18);
+    box-shadow: 0 1px 2px rgb(var(--shadow) / 0.05);
   }
-  .dark .surface {
-    box-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 1px 2px rgb(0 0 0 / 0.3), 0 18px 40px -20px rgb(0 0 0 / 0.55);
-  }
-  /* soft page glow behind the main column (dark mode gets a faint indigo sky) */
-  .app-glow {
-    background:
-      radial-gradient(1100px 520px at 75% -12%, rgb(var(--accent-fill) / 0.07), transparent 60%),
-      radial-gradient(700px 400px at -10% 110%, rgb(var(--accent-2) / 0.05), transparent 60%),
-      rgb(var(--bg));
-  }
+  .dark .surface { box-shadow: 0 1px 2px rgb(0 0 0 / 0.25); }
+  /* main column background (kept as a class; now a plain, flat colour) */
+  .app-glow { background: rgb(var(--bg)); }
 
   /* ---------- buttons ---------- */
-  /* gradient primary button: glow, lift on hover, spring press, light sweep */
+  /* primary button: solid neutral (dark on light, light on dark), no glow */
   .btn-primary {
-    @apply relative inline-flex items-center justify-center gap-1.5 overflow-hidden rounded-xl font-semibold text-white;
-    background-image: linear-gradient(135deg, rgb(var(--accent-fill)), rgb(var(--accent-2)));
-    box-shadow: 0 1px 0 rgb(255 255 255 / 0.18) inset, 0 6px 18px -6px rgb(var(--accent-fill) / 0.6);
-    transition: transform 0.35s var(--ease-spring), box-shadow 0.2s ease, opacity 0.2s ease;
+    @apply relative inline-flex items-center justify-center gap-1.5 rounded-xl font-semibold;
+    background: rgb(var(--accent-fill));
+    color: rgb(var(--on-accent));
+    transition: opacity 0.15s ease, transform 0.15s ease;
   }
-  .btn-primary::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.3) 50%, transparent 70%);
-    transform: translateX(-120%);
-    transition: transform 0.7s ease;
-    pointer-events: none;
-  }
-  .btn-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 1px 0 rgb(255 255 255 / 0.18) inset, 0 10px 26px -8px rgb(var(--accent-fill) / 0.75); }
-  .btn-primary:hover:not(:disabled)::after { transform: translateX(120%); }
-  .btn-primary:active:not(:disabled) { transform: scale(0.95); transition-duration: 0.08s; }
-  .btn-primary:disabled { opacity: 0.4; box-shadow: none; cursor: not-allowed; }
+  .btn-primary:hover:not(:disabled) { opacity: 0.88; }
+  .btn-primary:active:not(:disabled) { transform: scale(0.96); }
+  .btn-primary:disabled { opacity: 0.3; cursor: not-allowed; }
 
   /* quiet icon / text button used across toolbars */
   .btn-ghost {
@@ -135,19 +118,19 @@ input:focus-visible, textarea:focus-visible { outline: none; } /* their wrapper 
 
   /* cards / chips that rise softly on hover and press on click */
   .lift { transition: transform 0.4s var(--ease-spring), box-shadow 0.25s ease, border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease; }
-  .lift:hover { transform: translateY(-2px); border-color: rgb(var(--accent) / 0.45); box-shadow: 0 12px 26px -16px rgb(var(--accent-fill) / 0.55); }
+  .lift:hover { border-color: rgb(var(--muted) / 0.45); }
   .lift:active { transform: scale(0.97); transition-duration: 0.08s; }
 
   /* input wrappers: soft accent halo while focused */
   .glow-ring { transition: border-color 0.2s ease, box-shadow 0.3s var(--ease-out); }
-  .glow-ring:focus-within { border-color: rgb(var(--accent) / 0.7); box-shadow: 0 0 0 4px rgb(var(--accent) / 0.12), 0 12px 32px -16px rgb(var(--accent-fill) / 0.6); }
+  .glow-ring:focus-within { border-color: rgb(var(--muted) / 0.6); box-shadow: 0 0 0 3px rgb(var(--muted) / 0.1); }
 
   /* ---------- citations ---------- */
   .chip {
     @apply inline-flex max-w-full items-center gap-1.5 rounded-lg border border-line/80 bg-panel px-2 py-1 font-mono text-[11.5px] text-muted;
     transition: transform 0.4s var(--ease-spring), border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease, box-shadow 0.25s ease;
   }
-  .chip:hover { @apply text-text; transform: translateY(-1px); border-color: rgb(var(--warm) / 0.55); box-shadow: 0 8px 18px -12px rgb(var(--warm) / 0.6); }
+  .chip:hover { @apply text-text; border-color: rgb(var(--warm) / 0.5); }
   .chip:active { transform: scale(0.95); transition-duration: 0.08s; }
   .line-badge { @apply rounded-md bg-warm-soft px-1.5 py-px text-[10.5px] font-semibold text-warm; }
 

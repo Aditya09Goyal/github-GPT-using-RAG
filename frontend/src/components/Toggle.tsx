@@ -23,11 +23,11 @@ export default function Toggle({ checked, onChange, label, hideLabel, icon, size
     >
       <span
         className={`relative inline-flex shrink-0 items-center rounded-full p-0.5 transition-colors duration-300 ${dims.track} ${
-          checked ? "bg-gradient-to-r from-accent-fill to-accent-2 shadow-[0_0_14px_-4px_rgb(var(--accent-fill)/0.8)]" : "bg-line"
+          checked ? "bg-accent-fill" : "bg-line"
         }`}
       >
         <span
-          className={`flex items-center justify-center rounded-full bg-white text-[10px] text-accent-fill shadow-md transition-transform duration-500 ease-spring group-active:scale-90 ${dims.thumb} ${
+          className={`flex items-center justify-center rounded-full bg-on-accent text-[10px] text-accent-fill shadow-sm transition-transform duration-500 ease-spring group-active:scale-90 ${dims.thumb} ${
             checked ? dims.on : "translate-x-0"
           }`}
         >

@@ -20,6 +20,7 @@ export default {
         "accent-2": v("accent-2"),
         "accent-soft": v("accent-soft"),
         "accent-fill": v("accent-fill"),
+        "on-accent": v("on-accent"),
         warm: v("warm"),
         "warm-soft": v("warm-soft"),
         ok: v("ok"),

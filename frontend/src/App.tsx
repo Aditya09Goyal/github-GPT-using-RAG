@@ -63,7 +63,7 @@ export default function Root() {
   if (checking && !user && loginRedirect.justLoggedIn) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-4 text-sm text-muted">
-        <Logo className="h-12 w-12 animate-float" />
+        <Logo className="h-12 w-12" />
         Signing you in…
       </div>
     );

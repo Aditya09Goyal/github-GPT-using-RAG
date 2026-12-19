@@ -82,10 +82,10 @@ export default function ChatView({ repo, messages, loading, onSend, onStop, onOp
         <div className="mx-auto flex max-w-3xl flex-col gap-8 px-4 pb-40 pt-8 sm:px-6">
           {messages.length === 0 && (
             <div className="animate-blurIn pt-12 text-center">
-              <div className="mx-auto mb-6 flex h-16 w-16 animate-float items-center justify-center rounded-3xl bg-gradient-to-br from-accent-fill to-accent-2 text-white shadow-2xl shadow-accent-fill/30">
+              <div className="mx-auto mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-panel-2 text-muted">
                 <Sparkles size={28} />
               </div>
-              <h2 className="text-2xl font-bold tracking-tight sm:text-[32px] sm:leading-tight">
+              <h2 className="text-2xl font-semibold tracking-tight sm:text-[32px] sm:leading-tight">
                 👋 Ask anything about <span className="text-accent">{repo.repo}</span>
               </h2>
               <p className="mx-auto mt-3 max-w-md text-[14.5px] leading-relaxed text-muted">
@@ -115,7 +115,7 @@ export default function ChatView({ repo, messages, loading, onSend, onStop, onOp
           {messages.map((m) =>
             m.role === "user" ? (
               <div key={m.id} className="flex justify-end animate-slideInRight">
-                <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-gradient-to-br from-accent-fill to-accent-2 px-4 py-2.5 text-[14.5px] leading-relaxed text-white shadow-lg shadow-accent-fill/20">
+                <div className="max-w-[85%] whitespace-pre-wrap rounded-3xl bg-panel-2 px-4 py-2.5 text-[14.5px] leading-relaxed text-text">
                   {m.content}
                 </div>
               </div>
@@ -178,7 +178,7 @@ export default function ChatView({ repo, messages, loading, onSend, onStop, onOp
             className="scroll-thin max-h-44 min-h-[40px] flex-1 resize-none bg-transparent px-2.5 py-2.5 text-[14.5px] outline-none placeholder:text-muted/60"
           />
           {loading ? (
-            <button type="button" onClick={onStop} className="btn-primary h-10 w-10 shrink-0 animate-glow" aria-label="Stop generating" title="Stop">
+            <button type="button" onClick={onStop} className="btn-primary h-10 w-10 shrink-0" aria-label="Stop generating" title="Stop">
               <Square size={14} fill="currentColor" />
             </button>
           ) : (
